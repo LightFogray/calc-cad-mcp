@@ -1,4 +1,4 @@
-# requirements-lock.txt — 实测锁定版本（Python 3.14.5 / Windows，验证日期 2026-12-09；含 Phase 2 新增 shapely/openpyxl）
+# requirements-lock.txt — 实测锁定版本（Python 3.14.5 / Windows，验证日期 2026-12-09；含 Phase3 pyyaml 与 A0）
 # CI（.github/workflows/ci.yml）按本文件安装，保证测试跑在与开发一致的依赖版本上。
 annotated-doc==0.0.7
 annotated-types==0.8.0
@@ -38,6 +38,7 @@ pytest==9.2.0
 pytest-cov==7.1.0
 python-multipart==0.0.34
 pywin32==312
+PyYAML==6.0.4
 referencing==0.37.0
 rich==15.0.0
 rpds-py==2026.9.1
