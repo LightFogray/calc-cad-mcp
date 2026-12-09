@@ -1,0 +1,23 @@
+{
+  "fixture": "g_attrblocks",
+  "unit": "mm",
+  "insunits": 4,
+  "generator": {
+    "backend": "com",
+    "cad_serialized": true,
+    "ezdxf_version": null,
+    "acad_version": "25.0s (LMS Tech)",
+    "created_at": "2026-12-09T04:52:26+00:00",
+    "note": ""
+  },
+  "shapes": [],
+  "extra": {
+    "reference_count": 4,
+    "attribute_key": "编号",
+    "duplicate_keys": {
+      "A-001": 2
+    },
+    "empty_count": 1,
+    "missing_count": 1
+  }
+}

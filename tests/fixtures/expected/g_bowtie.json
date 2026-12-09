@@ -1,0 +1,27 @@
+{
+  "fixture": "g_bowtie",
+  "unit": "mm",
+  "insunits": 4,
+  "generator": {
+    "backend": "com",
+    "cad_serialized": true,
+    "ezdxf_version": null,
+    "acad_version": "25.0s (LMS Tech)",
+    "created_at": "2026-12-09T04:52:23+00:00",
+    "note": ""
+  },
+  "shapes": [
+    {
+      "name": "bowtie",
+      "kind": "polygon",
+      "status": "self_intersecting",
+      "area_mm2": null,
+      "perimeter_mm": 1694.4271909999159,
+      "locator": {
+        "layer": "G-边界",
+        "nth": 0
+      }
+    }
+  ],
+  "extra": {}
+}

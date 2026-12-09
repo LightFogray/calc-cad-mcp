@@ -85,6 +85,26 @@ geometry_hash: 343b2a75a97ae330af6b26ff1872b4780fa87e9958b0d75c9d36d23f5fc0fb1
 
 等价命令：`.venv\Scripts\cadcalc serve` 或 `.venv\Scripts\cadcalc-mcp.exe`。
 
+## 黄金图纸 + 变异注入（0.2.1：不依赖真实图纸的可回归验收）
+
+```bash
+# 生成（优先真实 AutoCAD COM 序列化；无 AutoCAD 自动降级 ezdxf 并显式标注）
+.venv\Scripts\python scripts\gen_golden_fixtures.py --backend auto --dwg-dir tests\fixtures\golden_dwg
+# 采集真实 CAD 基准（只读；绑定 drawing_hash 入库）
+.venv\Scripts\python scripts\baseline_autocad.py tests\fixtures\golden\*.dxf --out tests\fixtures\golden_baseline.csv
+# 三方对照：解析解 ↔ compute_geometry ↔ AutoCAD
+.venv\Scripts\python scripts\three_way_report.py
+```
+
+- 期望值由生成器内**独立解析公式**写入 `tests/fixtures/expected/*.json`（生成器不 import cad_calc）；
+- 本机批次 11 个夹具全部经**真实 AutoCAD 2025 序列化**（DWG+DXF 入库），COM 基准 311 行；
+- 三方对照：exact 桶 0~2.06e-16，arc 桶 6.59e-05（≤1e-4）；缺陷图形（未闭合/自交/重复点）
+  工具按设计拒绝给面积，CAD 原生会给值——语义差异记 `tool_refuses_by_design`，不冒充数值一致；
+- 变异注入测试 13 项：对已知正确的图注入缺陷（打断闭合/自交/重复点/单位错配/重复编号/
+  空属性/缺属性/内环/弧分桶/截断/闭合排除），全部断言检出；
+- 验收状态逐项见 `docs/acceptance-status.md`（COVERED_BY_SYNTHETIC / BLOCKED_NO_SAMPLE，
+  合成结果**不表述为**"真实图纸验收通过"）。
+
 ## 数值基准（Phase 2 起，双模式）
 
 数值正确性不靠口头保证：`compute` 结果与 **AutoCAD 原生查询**自动比对。

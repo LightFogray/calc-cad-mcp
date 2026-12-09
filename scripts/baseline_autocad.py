@@ -30,14 +30,25 @@ from cad_calc.core.hashing import file_sha256  # noqa: E402
 FIELDS = ["drawing_hash", "handle", "entity_type", "metric", "value",
           "unit", "mode", "collected_at", "acad_version", "note"]
 
-# COM EntityName → (我们的类型, 可取指标)
+# COM ObjectName（DXF 类名）→ (我们的类型, 可取指标)
+# 注意：早绑定枚举 ModelSpace 得到的是基接口 IAcadEntity，派生属性（Area 等）
+# 必须经 _oleobj_ 动态重包装后才能取到（AutoCAD 2025 类型库实测）。
 COM_MAP = {
-    "IAcadLWPolyline": ("LWPOLYLINE", ("area",)),
-    "IAcadPolyline": ("POLYLINE", ("area",)),
-    "IAcadCircle": ("CIRCLE", ("area", "length")),  # length=Circumference
-    "IAcadLine": ("LINE", ("length",)),
-    "IAcadArc": ("ARC", ("length",)),
+    "AcDbPolyline": ("LWPOLYLINE", ("area",)),
+    "AcDb2dPolyline": ("POLYLINE", ("area",)),
+    "AcDbCircle": ("CIRCLE", ("area", "length")),  # length=Circumference
+    "AcDbLine": ("LINE", ("length",)),
+    "AcDbArc": ("ARC", ("length",)),
 }
+
+
+def _dyn(entity):
+    """早绑定实体 → 动态绑定（暴露派生属性）。"""
+    import win32com.client
+    try:
+        return win32com.client.Dispatch(entity._oleobj_)
+    except Exception:
+        return entity
 
 
 def _try_attr(entity, name: str):
@@ -47,13 +58,23 @@ def _try_attr(entity, name: str):
         return None
 
 
+def _first_attr(entity, *names):
+    """按候选名依次取属性，返回首个非 None 值（兼容大小写差异）。"""
+    for n in names:
+        v = _try_attr(entity, n)
+        if v is not None:
+            return v
+    return None
+
+
 def collect_document(doc, drawing_hash: str, rows: list[dict]) -> None:
     app = doc.Application
     acad_version = str(getattr(app, "Version", "unknown"))
     stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
     for entity in doc.ModelSpace:
-        com_name = str(getattr(entity, "EntityName", ""))
-        handle = str(getattr(entity, "Handle", ""))
+        e = _dyn(entity)
+        com_name = str(getattr(e, "ObjectName", "") or "")
+        handle = str(getattr(e, "Handle", ""))
         if com_name not in COM_MAP:
             continue
         etype, metrics = COM_MAP[com_name]
@@ -62,17 +83,17 @@ def collect_document(doc, drawing_hash: str, rows: list[dict]) -> None:
                 "collected_at": stamp, "acad_version": acad_version, "note": ""}
         for metric in metrics:
             if metric == "area":
-                value = _try_attr(entity, "Area")
+                value = _first_attr(e, "Area", "area")
                 if value is None:
                     continue
                 rows.append({**base, "metric": "area", "value": float(value)})
             elif metric == "length":
                 if etype == "CIRCLE":
-                    value = _try_attr(entity, "Circumference")
+                    value = _first_attr(e, "Circumference", "circumference")
                 elif etype == "ARC":
-                    value = _try_attr(entity, "ArcLength")
+                    value = _first_attr(e, "ArcLength", "arclength")
                 else:
-                    value = _try_attr(entity, "Length")
+                    value = _first_attr(e, "Length", "length")
                 if value is None:
                     rows.append({**base, "metric": "length", "value": "",
                                  "note": f"COM 未提供 {etype} 长度属性"})
@@ -97,11 +118,41 @@ def run(paths: list[Path], out: Path) -> int:
     pythoncom.CoInitialize()
     rows: list[dict] = []
     try:
-        app = win32com.client.Dispatch("AutoCAD.Application")
+        try:  # 早绑定（2025 类型库属性名大小写敏感）
+            app = win32com.client.gencache.EnsureDispatch("AutoCAD.Application")
+        except Exception:
+            app = win32com.client.Dispatch("AutoCAD.Application")
+        import time
+        deadline = time.monotonic() + 60.0  # 等待就绪（RPC_E_CALL_REJECTED 防护）
+        while time.monotonic() < deadline:
+            try:
+                if app.GetAcadState().IsQuiescent:
+                    break
+            except Exception:
+                pass
+            time.sleep(1.0)
         was_visible = bool(getattr(app, "Visible", False))
+
+        busy = {-2147418111, -2147417846}  # RPC_E_CALL_REJECTED / RETRYLATER
+
+        def open_readonly(path: Path, attempts: int = 20):
+            import time
+
+            import pythoncom
+            for i in range(attempts):
+                try:
+                    return app.Documents.Open(str(path.resolve()), True)
+                except pythoncom.com_error as exc:
+                    hr = getattr(exc, "hresult", None) or (exc.args[0] if exc.args else None)
+                    if isinstance(hr, int) and hr in busy and i < attempts - 1:
+                        time.sleep(1.0 + i * 0.5)
+                        continue
+                    raise
+            raise RuntimeError("unreachable")
+
         for p in paths:
             drawing_hash = file_sha256(p)
-            doc = app.Documents.Open(str(p), True)  # ReadOnly=True：绝不修改图纸
+            doc = open_readonly(p)
             try:
                 collect_document(doc, drawing_hash, rows)
             finally:

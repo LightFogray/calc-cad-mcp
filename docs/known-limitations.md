@@ -99,3 +99,18 @@
     无 Length 属性时该行记 note 跳过）；采集脚本在实机上的可用属性以运行输出为准，
     缺失项转人工录入。
 
+## 真实样本阻塞项（2026-12-09，与 docs/acceptance-status.md 同步）
+
+30. 以下验收**仅被合成夹具覆盖，不构成真实图纸验收通过**（状态 BLOCKED_NO_SAMPLE，
+    禁止记为 PASS）：
+    - 外部参照（#4）：仅有 flags=4 模拟；真实绑定参照未测；
+    - 超大图纸（#8）：合成 300 实体；≥5 万实体真实大图未测；
+    - R12 老图（G3）：合成 R12 通过，真实老图（含代码页/代理图形）未测；
+    - G2 三张真实工程图 inspect 与 G5 客户端挂载：按用户决定推迟到多阶段完成后。
+31. **CAD 原生 AREA 与本项目的语义差异**（三方对照实测）：AutoCAD 对开口多段线按闭合
+    计面积、对自交多段线返回两瓣绝对值和；本项目按硬约束对 not_closed/
+    self_intersecting/duplicate_points 拒绝输出面积。三方对照中此类行记
+    tool_refuses_by_design，不是数值不一致。
+32. **黄金夹具再生成会改变 drawing_hash**：需同步重采集 golden_baseline.csv，
+    否则三方对照 CAD 列显示 NO_CAD_SAMPLE（不会误报通过）。
+

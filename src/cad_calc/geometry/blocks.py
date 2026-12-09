@@ -136,24 +136,21 @@ def count_block_references(
             empty_handles: list[str] = []
             missing_handles: list[str] = []
             duplicate_keys: dict[str, list[str]] = {}
-            if attribute_key:
-                seen_values: dict[str, list[str]] = {}
-                for rec in recs:
-                    val = rec.attributes.get(attribute_key)
-                    if val is None:
-                        continue  # 缺属性走 missing，不参与主键重复
-                    if val == "":
+            seen_values: dict[str, list[str]] = {}
+            for rec in recs:
+                vals = rec.attributes
+                # 空值/缺属性检测与主键分析互相独立：任何时候都全面检测
+                for tag, v in vals.items():
+                    if v == "":
                         empty_handles.append(rec.handle)
-                    seen_values.setdefault(val, []).append(rec.handle)
+                if expected_tags and any(tag not in vals for tag in expected_tags):
+                    missing_handles.append(rec.handle)
+                if attribute_key:
+                    val = vals.get(attribute_key)
+                    if val is not None:  # 缺属性走 missing，不参与主键重复
+                        seen_values.setdefault(val, []).append(rec.handle)
+            if attribute_key:
                 duplicate_keys = {v: hs for v, hs in seen_values.items() if len(hs) > 1}
-            else:
-                for rec in recs:
-                    vals = rec.attributes
-                    empty_handles.extend(
-                        rec.handle for tag, v in vals.items() if v == ""
-                    )
-                    if expected_tags and any(tag not in vals for tag in expected_tags):
-                        missing_handles.append(rec.handle)
 
             item_warnings: list[str] = []
             if name in over_depth:

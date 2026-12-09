@@ -2,6 +2,25 @@
 
 本项目按阶段交付，每阶段结束更新本文件。
 
+## [0.2.1] — 2026-12-09 — 黄金图纸生成器 + 变异注入（替代部分真实图纸验收）
+
+- **scripts/gen_golden_fixtures.py**：11 个黄金夹具，本机经【真实 AutoCAD 2025 COM
+  序列化】生成（DWG+DXF 双格式入库，cad_serialized=true）；期望值由脚本内独立
+  解析公式写入 tests/fixtures/expected/*.json（生成器不 import cad_calc）；
+  无 AutoCAD 环境自动降级 ezdxf 并显式标注"未经真实 CAD 序列化验证"。
+- **真实 CAD 基准入库**：scripts/baseline_autocad.py COM 只读采集 311 行
+  （golden_baseline.csv，绑定 drawing_hash）；适配 2025 类型库（AddBlock→Add、
+  属性小写、枚举器需动态重包装取派生属性、忙碌重试）。
+- **scripts/three_way_report.py**：解析↔工具↔CAD 三方对照：7 PASS + 3
+  tool_refuses_by_design（缺陷图工具拒给面积 vs CAD 给值的语义差异如实记录），
+  exact 桶 0~2e-16，arc 桶 6.59e-05≤1e-4；无基准时 NO_CAD_SAMPLE 不冒充。
+- **变异注入测试 ×13**：打断闭合/制造自交/重复点/单位错配/英制标记/重复块编号/
+  空属性/缺属性/候选内环/含弧分桶/截断顶层 partial/闭合排除计数，全部检出断言。
+- blocks.py 修正：空值/缺属性检测与 attribute_key 主键分析解耦（任何时候全面检测）。
+- docs/acceptance-status.md：八类用例逐项 COVERED_BY_SYNTHETIC / BLOCKED_NO_SAMPLE；
+  BLOCKED 项同步 known-limitations 30-32。
+- 测试 156 → 187 全绿；ruff 零告警。
+
 ## [0.2.0] — 2026-12-09 — Phase 2：几何计算引擎 + 数值基准验收
 
 - **geometry 纯函数引擎**（输入 DrawingSnapshot，无 IO/无 COM/无副作用）：
