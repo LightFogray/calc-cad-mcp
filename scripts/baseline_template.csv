@@ -1,0 +1,3 @@
+drawing_hash,handle,entity_type,metric,value,unit,mode,collected_at,acad_version,note
+（示例行，请删除后填写）2b0a...,1A2B,LWPOLYLINE,area,5000,mm,manual,2026-12-09T12:00:00+00:00,,在CAD中用AREA命令查询闭合多段线面积（图纸单位）
+（示例行，请删除后填写）2b0a...,1A2C,LINE,length,100,mm,manual,2026-12-09T12:00:00+00:00,,LIST命令查询线长（图纸单位）
