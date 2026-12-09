@@ -66,3 +66,47 @@ rules:
     enabled: false
     reference: null
     output_fields: [handle, length, threshold, endpoints]
+
+  - rule_id: DAT-001
+    name: 指定对象不得位于 0 层
+    description: >-
+      target 必须显式（entity_types/block_names），不得默认扫描全部实体；
+      只查模型空间（块定义内部对象与引用分开治理）；默认 warning。
+    target:
+      entity_types: [INSERT, LWPOLYLINE]   # 示例：按项目配置
+    checks: [not_on_layer0]
+    params: {}
+    severity: warning
+    enabled: true
+    reference: null
+    output_fields: [handle, layer, entity_type]
+
+  - rule_id: DAT-002
+    name: 属性块必填字段非空
+    description: >-
+      空字符串/仅空白/属性缺失分别定义；与 attribute_key 无关恒执行；
+      sensitive=true 强制脱敏（首尾各 1 字符+长度），优先于调用方 mask_value=false。
+    target:
+      entity_types: [INSERT]
+    checks: [attrib_required]
+    params:
+      required_fields: ["编号"]      # 示例：按项目配置
+      sensitive: false
+      mask_value: false
+    severity: error
+    enabled: true
+    reference: null
+    output_fields: [block_name, handle, field, value]
+
+  - rule_id: DAT-003
+    name: 指定主键不得重复
+    description: 空主键不进重复统计（归 DAT-002）；每个重复值输出全部关联 handle
+    target:
+      entity_types: [INSERT]
+    checks: [attrib_key_unique]
+    params:
+      key_field: "编号"             # 示例：按项目配置
+    severity: error
+    enabled: true
+    reference: null
+    output_fields: [key_value, handles]

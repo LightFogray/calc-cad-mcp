@@ -422,6 +422,146 @@ def check_short_fragments(snapshot, target, params, ctx) -> list[IssueDraft]:
     return out
 
 
+# ───────────────── DAT-001 不得位于 0 层 ─────────────────
+
+
+class NotOnLayer0Params(_Params):
+    pass
+
+
+def check_not_on_layer0(snapshot, target, params, ctx) -> list[IssueDraft]:
+    """target 必须显式（loader 强制）；只扫模型空间实体——块定义内部对象不在此报，
+    其归属问题由"引用该块的 INSERT"所在层体现，两者不得混淆。"""
+    out: list[IssueDraft] = []
+    for rec in ctx.filter(target):
+        try:
+            if rec.paper_space:
+                continue  # 图纸空间对象按布局单独治理，不与模型空间混报
+            if rec.layer == "0":
+                g = rec.geometry
+                px, py = None, None
+                if rec.entity_type == "INSERT" and isinstance(g, InsertGeom):
+                    px, py = g.insert_point.x, g.insert_point.y
+                elif isinstance(g, PolylineGeom) and g.vertices:
+                    px, py = g.vertices[0].point.x, g.vertices[0].point.y
+                out.append(IssueDraft(
+                    handle=rec.handle, layer=rec.layer,
+                    entity_type=rec.entity_type, position_x=px, position_y=py,
+                    expected="位于指定业务图层（非 0 层）", actual="layer=0",
+                    message=f"{rec.entity_type} 对象位于 0 层"
+                            f"（模型空间，句柄 {rec.handle}）"))
+        except Exception as exc:
+            out.append(_execution_error(rec, exc))
+    return out
+
+
+# ───────────────── DAT-002 属性块必填字段非空 ─────────────────
+
+
+def _mask_value(v: str) -> str:
+    """脱敏：保留首尾各 1 字符 + 长度提示；空/单字符不泄露内容。"""
+    if not v:
+        return "(空)"
+    if len(v) == 1:
+        return "***(len=1)"
+    return f"{v[0]}***{v[-1]}(len={len(v)})"
+
+
+class AttribRequiredParams(_Params):
+    required_fields: list[str]          # 必填字段（ATTDEF tag）
+    sensitive: bool = False             # 规则级强制脱敏，优先于调用方 mask_value=false
+    mask_value: bool = False            # 调用方显式脱敏开关
+
+    @model_validator(mode="after")
+    def _validate(self):
+        if not self.required_fields:
+            raise ValueError("required_fields 不能为空")
+        dup = {f for f in self.required_fields if self.required_fields.count(f) > 1}
+        if dup:
+            raise ValueError(f"required_fields 重复：{sorted(dup)}")
+        return self
+
+
+def check_attrib_required(snapshot, target, params, ctx) -> list[IssueDraft]:
+    """三档分别定义：空字符串 / 仅空白 / 属性缺失（tag 不在 ATTRIB 中）。
+
+    与 attribute_key 无关——指定主键时本规则照常执行（不得依赖"未指定主键"才运行）。
+    sensitive=true 强制脱敏并标 masked_by_rule；空值/空白判定在脱敏前完成。
+    """
+    p = AttribRequiredParams.model_validate(params or {})
+    out: list[IssueDraft] = []
+    for rec in ctx.filter(target):
+        try:
+            if rec.entity_type != "INSERT":
+                continue
+            for field in p.required_fields:
+                raw = rec.attributes.get(field)
+                if raw is None:
+                    kind, shown = "属性缺失", "(无 ATTRIB)"
+                elif raw == "":
+                    kind, shown = "空字符串", "(空)"
+                elif raw.strip() == "":
+                    kind, shown = "仅空白", f"(空白 {len(raw)} 字符)"
+                else:
+                    continue  # 合法值不报
+                forced = p.sensitive  # 规则级强制（优先于 mask_value=false）
+                if forced or p.mask_value:
+                    shown = _mask_value(raw) if raw else shown
+                out.append(IssueDraft(
+                    handle=rec.handle, layer=rec.layer, entity_type="INSERT",
+                    expected=f"{field} 非空",
+                    actual=f"{field}={shown}（{kind}）",
+                    message=f"属性块「{rec.geometry.name}」句柄 {rec.handle}："
+                            f"必填字段 {field} {kind}（值={shown}）",
+                    masked_by_rule=forced))
+        except Exception as exc:
+            out.append(_execution_error(rec, exc))
+    return out
+
+
+# ───────────────── DAT-003 主键不得重复 ─────────────────
+
+
+class AttribKeyUniqueParams(_Params):
+    key_field: str
+
+    @model_validator(mode="after")
+    def _validate(self):
+        if not self.key_field.strip():
+            raise ValueError("key_field 不能为空")
+        return self
+
+
+def check_attrib_key_unique(snapshot, target, params, ctx) -> list[IssueDraft]:
+    """空主键/纯空白主键不进入重复统计（归 DAT-002）；每个重复值输出全部关联 handle。"""
+    p = AttribKeyUniqueParams.model_validate(params or {})
+    seen: dict[str, list[str]] = {}
+    handles_by_rec: dict[str, str] = {}
+    for rec in ctx.filter(target):
+        try:
+            if rec.entity_type != "INSERT":
+                continue
+            val = rec.attributes.get(p.key_field)
+            if val is None or val.strip() == "":
+                continue  # 空/缺失主键 → DAT-002 域
+            seen.setdefault(val, []).append(rec.handle)
+            handles_by_rec[rec.handle] = rec.geometry.name
+        except Exception as exc:
+            out_ = _execution_error(rec, exc)
+            return [out_]
+    out: list[IssueDraft] = []
+    for val, handles in sorted(seen.items()):
+        if len(handles) < 2:
+            continue
+        out.append(IssueDraft(
+            layer=None, entity_type="INSERT",
+            expected=f"{p.key_field} 唯一",
+            actual=f"{p.key_field}={val} × {len(handles)}",
+            message=f"主键重复：{p.key_field}={val} 出现 {len(handles)} 次，"
+                    f"关联句柄 {', '.join(handles)}"))
+    return out
+
+
 REGISTRY: dict[str, CheckerSpec] = {
     "polyline_closed": CheckerSpec(
         name="polyline_closed", fn=check_polyline_closed,
@@ -438,5 +578,17 @@ REGISTRY: dict[str, CheckerSpec] = {
     "short_fragments": CheckerSpec(
         name="short_fragments", fn=check_short_fragments,
         params_model=ShortFragmentsParams, requires_unit=True,
+    ),
+    "not_on_layer0": CheckerSpec(
+        name="not_on_layer0", fn=check_not_on_layer0,
+        params_model=NotOnLayer0Params, requires_explicit_target=True,
+    ),
+    "attrib_required": CheckerSpec(
+        name="attrib_required", fn=check_attrib_required,
+        params_model=AttribRequiredParams,
+    ),
+    "attrib_key_unique": CheckerSpec(
+        name="attrib_key_unique", fn=check_attrib_key_unique,
+        params_model=AttribKeyUniqueParams,
     ),
 }
