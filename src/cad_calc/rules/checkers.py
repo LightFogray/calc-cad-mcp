@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from ..core.models import (
     DrawingSnapshot,
@@ -199,6 +199,229 @@ def check_polygon_validity(snapshot, target, params, ctx) -> list[IssueDraft]:
     return out
 
 
+# ───────────────── GEO-003 重复/重叠线段（v1 仅 LINE） ─────────────────
+
+
+class OverlappingSegmentsParams(_Params):
+    """决策点 1（Phase 3）：
+
+    - v1 默认只检"完全重合（含正反向）"；部分重叠须显式给 min_overlap_ratio
+      或 overlap_abs_len 才开启；
+    - 共线不重叠、端点相接不报；零长度线不参与本规则；
+    - same_layer_only 默认 true（跨图层比较需显式开启）；
+    - 容差为图纸原始单位；单位未知时整条规则拒绝执行（disabled_rules/unit_unknown）；
+    - max_pairs 超限显式标记（pairs_truncated），不静默截断。
+    """
+
+    coord_tolerance: float = 0.0
+    same_layer_only: bool = True
+    min_overlap_ratio: float | None = None   # (0,1]，相对两线较短者的比例
+    overlap_abs_len: float | None = None     # >0，图纸原始单位
+    max_pairs: int = 1000
+
+    @model_validator(mode="after")
+    def _validate(self):
+        if self.coord_tolerance < 0:
+            raise ValueError("coord_tolerance 必须 ≥ 0")
+        if self.min_overlap_ratio is not None and not (
+                0 < self.min_overlap_ratio <= 1):
+            raise ValueError("min_overlap_ratio 必须在 (0,1]")
+        if self.overlap_abs_len is not None and self.overlap_abs_len <= 0:
+            raise ValueError("overlap_abs_len 必须 > 0")
+        if self.max_pairs < 1:
+            raise ValueError("max_pairs 必须 ≥ 1")
+        return self
+
+    @property
+    def partial_enabled(self) -> bool:
+        return (self.min_overlap_ratio is not None
+                or self.overlap_abs_len is not None)
+
+
+def _line_ends(rec):
+    g = rec.geometry
+    return ((g.start.x, g.start.y), (g.end.x, g.end.y))
+
+
+def _close(a, b, tol: float) -> bool:
+    return abs(a[0] - b[0]) <= tol and abs(a[1] - b[1]) <= tol
+
+
+def check_overlapping_segments(snapshot, target, params, ctx) -> list[IssueDraft]:
+    """STRtree + 同图层分桶 + 包围盒预筛（禁止 O(n²)）；输出成对 handle（A-B 去重）。"""
+    from shapely import STRtree
+    from shapely.geometry import LineString
+
+    p = OverlappingSegmentsParams.model_validate(params or {})
+    tol = p.coord_tolerance
+    out: list[IssueDraft] = []
+    lines: list = []
+    zero_len = 0
+    for rec in ctx.filter(target):
+        try:
+            if rec.entity_type != "LINE" or rec.geometry is None:
+                continue
+            a, b = _line_ends(rec)
+            import math
+            if math.hypot(b[0] - a[0], b[1] - a[1]) <= max(tol, 0.0):
+                zero_len += 1  # 零长度线不在本规则重复报（GEO-004 域）
+                continue
+            lines.append((rec, a, b))
+        except Exception as exc:
+            out.append(_execution_error(rec, exc))
+    if zero_len:
+        out.append(IssueDraft(
+            message=f"GEO-003 备注：{zero_len} 条零长度线未参与重复检测"
+                    "（属 GEO-004 处理域）",
+            severity=Severity.INFO))
+
+    buckets: dict[str, list] = {}
+    for item in lines:
+        key = item[0].layer if p.same_layer_only else "*"
+        buckets.setdefault(key, []).append(item)
+
+    emitted = 0
+    truncated_pairs = False
+    borderline_note = (f"（coord_tolerance={tol}>0，匹配为容差内判定，降为 warning）"
+                       if tol > 0 else "")
+    for layer, items in buckets.items():
+        if len(items) < 2:
+            continue
+        geoms = [LineString([a, b]) for _, a, b in items]
+        tree = STRtree(geoms)  # 包围盒预筛
+        for i, (rec_a, a1, a2) in enumerate(items):
+            for j in tree.query(geoms[i]):
+                j = int(j)
+                if j <= i:  # A-B 去重：只报 i<j
+                    continue
+                rec_b, b1, b2 = items[j]
+                draft = _classify_pair(rec_a, a1, a2, rec_b, b1, b2, p, layer,
+                                       borderline_note)
+                if draft is None:
+                    continue
+                if emitted >= p.max_pairs:
+                    truncated_pairs = True
+                    continue
+                out.append(draft)
+                emitted += 1
+    if truncated_pairs:
+        out.append(IssueDraft(
+            message=f"pairs_truncated=true：重叠线对已达 max_pairs={p.max_pairs}，"
+                    f"仅报告前 {emitted} 对，未报告的对数量未知（不静默截断）",
+            severity=Severity.WARNING))
+    return out
+
+
+def _classify_pair(rec_a, a1, a2, rec_b, b1, b2, p: OverlappingSegmentsParams,
+                   layer: str, borderline_note: str) -> IssueDraft | None:
+    tol = p.coord_tolerance
+    fwd = _close(a1, b1, tol) and _close(a2, b2, tol)
+    rev = _close(a1, b2, tol) and _close(a2, b1, tol)
+    if fwd or rev:
+        sev = Severity.WARNING if tol > 0 else None  # 容差内判定 → 降级 warning
+        return IssueDraft(
+            handle=rec_a.handle, layer=layer, entity_type="LINE",
+            position_x=a1[0], position_y=a1[1],
+            expected="线段唯一（无重合）",
+            actual=f"与句柄 {rec_b.handle} 完全重合（{'反向' if rev else '同向'}）",
+            message=f"重复线段：{rec_a.handle} ↔ {rec_b.handle} 完全重合"
+                    f"（{'反向' if rev else '同向'}，图层 {layer}）{borderline_note}",
+            severity=sev)
+    if not p.partial_enabled:
+        return None
+    # 部分重叠：共线判定（叉积）+ 参数投影
+    import math
+    dx1, dy1 = a2[0] - a1[0], a2[1] - a1[1]
+    dx2, dy2 = b2[0] - b1[0], b2[1] - b1[1]
+    len_a = math.hypot(dx1, dy1)
+    cross = dx1 * dy2 - dy1 * dx2
+    # 相对叉积容差：与容差/线长同量级，超限视为不共线
+    cross_tol = max(tol, 1e-12) * max(1.0, len_a)
+    if abs(cross) > cross_tol:
+        return None  # 不共线
+    # b1/b2 在 a 方向上的投影参数
+    def proj(pt):
+        return ((pt[0] - a1[0]) * dx1 + (pt[1] - a1[1]) * dy1) / (len_a * len_a)
+    s, e = proj(b1), proj(b2)
+    lo, hi = min(s, e), max(s, e)
+    overlap = max(0.0, min(hi, 1.0) - max(lo, 0.0)) * len_a
+    len_b = math.hypot(dx2, dy2)
+    thr = 0.0
+    if p.overlap_abs_len is not None:
+        thr = p.overlap_abs_len
+    if p.min_overlap_ratio is not None:
+        thr = max(thr, p.min_overlap_ratio * min(len_a, len_b))
+    if overlap <= max(tol, 1e-12):
+        return None  # 共线不重叠 / 仅端点相接 → 不报
+    if overlap < thr:
+        return None
+    o1 = (a1[0] + max(lo, 0.0) * dx1, a1[1] + max(lo, 0.0) * dy1)
+    o2 = (a1[0] + min(hi, 1.0) * dx1, a1[1] + min(hi, 1.0) * dy1)
+    borderline = thr > 0 and abs(overlap - thr) <= max(tol, 1e-12)
+    return IssueDraft(
+        handle=rec_a.handle, layer=layer, entity_type="LINE",
+        position_x=o1[0], position_y=o1[1],
+        expected="线段唯一（无重叠）",
+        actual=f"与 {rec_b.handle} 部分重叠 {overlap:.6g}（阈值 {thr:.6g}）",
+        message=f"重叠线段：{rec_a.handle} ↔ {rec_b.handle} 部分重叠长度 "
+                f"{overlap:.6g}（重叠段 {tuple(round(c, 6) for c in o1)}→"
+                f"{tuple(round(c, 6) for c in o2)}，图层 {layer}）"
+                + ("（接近阈值，无法可靠判定，降为 warning）" if borderline
+                   else borderline_note),
+        severity=Severity.WARNING if (borderline or tol > 0) else None)
+
+
+# ───────────────── GEO-004 异常短碎线 ─────────────────
+
+
+class ShortFragmentsParams(_Params):
+    """threshold 必填：enabled=true 而缺它 → loader 在执行前报错（绝不默认阈值）。
+    阈值为图纸原始单位；单位未知 → 规则拒绝执行。"""
+
+    threshold: float
+
+    @model_validator(mode="after")
+    def _validate(self):
+        if self.threshold <= 0:
+            raise ValueError("threshold 必须 > 0（图纸原始单位）")
+        return self
+
+
+def check_short_fragments(snapshot, target, params, ctx) -> list[IssueDraft]:
+    from ..geometry import entity_length_drawing_units
+    from ..geometry.polygons import is_closed_polyline
+    p = ShortFragmentsParams.model_validate(params or {})
+    out: list[IssueDraft] = []
+    for rec in ctx.filter(target):
+        try:
+            closed = is_closed_polyline(rec)
+            if closed is True:
+                continue  # 闭合多段线是边界域，不按碎线报
+            length = entity_length_drawing_units(rec)
+            if length is None or length >= p.threshold:
+                continue
+            g = rec.geometry
+            if g is None:
+                continue
+            if rec.entity_type == "LINE":
+                a, b = (g.start.x, g.start.y), (g.end.x, g.end.y)
+            else:
+                vs = g.vertices
+                a = (vs[0].point.x, vs[0].point.y)
+                b = (vs[-1].point.x, vs[-1].point.y)
+            out.append(IssueDraft(
+                handle=rec.handle, layer=rec.layer, entity_type=rec.entity_type,
+                position_x=(a[0] + b[0]) / 2, position_y=(a[1] + b[1]) / 2,
+                expected=f"length ≥ {p.threshold}（图纸原始单位）",
+                actual=f"length = {length:.6g}",
+                message=f"异常短碎线：长度 {length:.6g} < 阈值 {p.threshold}，"
+                        f"端点 {tuple(round(c, 6) for c in a)}→"
+                        f"{tuple(round(c, 6) for c in b)}"))
+        except Exception as exc:
+            out.append(_execution_error(rec, exc))
+    return out
+
+
 REGISTRY: dict[str, CheckerSpec] = {
     "polyline_closed": CheckerSpec(
         name="polyline_closed", fn=check_polyline_closed,
@@ -207,5 +430,13 @@ REGISTRY: dict[str, CheckerSpec] = {
     "polygon_validity": CheckerSpec(
         name="polygon_validity", fn=check_polygon_validity,
         params_model=PolygonValidityParams,
+    ),
+    "overlapping_segments": CheckerSpec(
+        name="overlapping_segments", fn=check_overlapping_segments,
+        params_model=OverlappingSegmentsParams, requires_unit=True,
+    ),
+    "short_fragments": CheckerSpec(
+        name="short_fragments", fn=check_short_fragments,
+        params_model=ShortFragmentsParams, requires_unit=True,
     ),
 }

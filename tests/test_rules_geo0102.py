@@ -2,8 +2,6 @@
 
 from pathlib import Path
 
-import pytest
-
 from cad_calc.adapters import load_drawing
 from cad_calc.rules import run_checks
 from cad_calc.rules.loader import validate_and_build
@@ -136,9 +134,10 @@ def test_unit_unknown_disables_unit_requiring_rule(tmp_path):
                    "checks": ["short_fragments"], "params": {"threshold": 0.5},
                    "severity": "warning"}],
     }
-    # short_fragments 检查器将在 Step 3 注册；此处验证 loader 对未注册检查器的拦截
-    with pytest.raises(Exception):
-        _run(snap, rs_def)
+    # short_fragments 已注册（Step 3）：单位未知 → disabled_rules(unit_unknown)
+    rep = _run(snap, rs_def)
+    assert rep.disabled_rules and rep.disabled_rules[0].reason == "unit_unknown"
+    assert rep.issues == []  # 未检查 ≠ 检查通过
 
 
 def test_disabled_rule_recorded_not_passed():

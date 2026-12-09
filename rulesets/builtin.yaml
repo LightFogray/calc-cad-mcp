@@ -30,3 +30,39 @@ rules:
     enabled: true
     reference: null
     output_fields: [handle, layer, status, defects]
+
+  - rule_id: GEO-003
+    name: 重复/重叠线段
+    description: >-
+      v1 仅 LINE：默认检完全重合（含正反向）；部分重叠须显式给 min_overlap_ratio
+      或 overlap_abs_len；共线不重叠/端点相接不报；零长度线不报；默认仅同图层；
+      容差为图纸原始单位；max_pairs 超限显式标记。
+    target:
+      layers: ["桥架"]          # 示例值：按项目图层配置
+      entity_types: [LINE]
+    checks: [overlapping_segments]
+    params:
+      coord_tolerance: 0.0
+      same_layer_only: true
+      max_pairs: 1000
+      # min_overlap_ratio: 0.5   # 启用部分重叠二选一
+      # overlap_abs_len: 1.0
+    severity: error
+    enabled: true
+    reference: null
+    output_fields: [handle_pair, overlap_type, overlap_length]
+
+  - rule_id: GEO-004
+    name: 异常短碎线
+    description: >-
+      阈值为图纸原始单位（不做换算），单位未知拒绝执行；enabled=true 时必须给
+      threshold（缺失即执行前报错，无默认值）；默认关闭以免真实图大量误报。
+    target:
+      layers: ["桥架"]
+      entity_types: [LINE, LWPOLYLINE, POLYLINE]
+    checks: [short_fragments]
+    params: {}                 # threshold 由项目显式提供，如 0.5
+    severity: warning
+    enabled: false
+    reference: null
+    output_fields: [handle, length, threshold, endpoints]
