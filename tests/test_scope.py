@@ -8,6 +8,7 @@ from cad_calc.core.models import (
     BlockCountItem,
     CalcResult,
     CalcScope,
+    EffectiveParams,
     HashMode,
     LengthUnit,
     LineStatsItem,
@@ -26,6 +27,8 @@ def _result(**scope_kw):
         unit_source="explicit_param",
         mode="lines",
         scope=CalcScope(**scope_kw),
+        effective_params=EffectiveParams(unit="mm", unit_source="explicit_param",
+                                         mode="lines"),
     )
     return kw
 

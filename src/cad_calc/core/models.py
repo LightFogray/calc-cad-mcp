@@ -40,13 +40,23 @@ class Severity(str, Enum):
 
 
 class PolylineStatus(str, Enum):
-    """多边形计算状态。area/perimeter 仅在 VALID 时给出，其余状态不得返回看似正常的面积。"""
+    """多边形计算状态（每个缺陷独立状态码，不混为一种"无效"）。
+
+    area/centroid 仅在 VALID 时给出；perimeter 对闭合且非退化的状态可给出（解析式，含弧亦精确）。
+    多缺陷并存时按优先级取主状态，全部缺陷列于 PolygonCalcItem.defects。
+    优先级：NOT_CLOSED > DEGENERATE_SINGLE_VERTEX > DEGENERATE_TWO_VERTICES（无弧）
+    > DUPLICATE_POINTS > SELF_INTERSECTING / DEGENERATE(零面积) > VALID。
+    非简单环用 buffer(0) 覆盖面积区分：≈0 归 DEGENERATE（共线塌缩，鞋带面积不可信），
+    >0 归 SELF_INTERSECTING（蝴蝶结两瓣鞋带面积会正负互消，同样不可信）。
+    """
 
     VALID = "valid"
-    OPEN = "open"  # 未闭合：严禁首尾相连后计算面积
+    NOT_CLOSED = "not_closed"  # 未闭合：严禁首尾相连后计算面积
     SELF_INTERSECTING = "self_intersecting"
     DUPLICATE_POINTS = "duplicate_points"
-    DEGENERATE = "degenerate"  # 零面积/零周长等退化
+    DEGENERATE_SINGLE_VERTEX = "degenerate_single_vertex"
+    DEGENERATE_TWO_VERTICES = "degenerate_two_vertices"
+    DEGENERATE = "degenerate"  # 其他退化：共线零面积等
 
 
 class HashMode(str, Enum):
@@ -309,19 +319,32 @@ class Issue(BaseModel):
     #: 辅助溯源：来源文件字节哈希（DXF 后端）；COM 快照为 None
     file_hash: str | None = None
     hash_mode: HashMode | None = None
+    #: 计算时生效参数快照（决策点 6）：NUM-001 结论必须能回溯 holes_mode 与 truncated
+    effective_params: dict[str, Any] | None = None
 
 
 class PolygonCalcItem(BaseModel):
     kind: Literal["polygon"] = "polygon"
     handle: str
     layer: str
+    entity_type: str = "LWPOLYLINE"  # CIRCLE 走解析式（exact）
     status: PolylineStatus
     area_m2: float | None = None  # 仅 status=VALID 时非 None
-    perimeter_m: float | None = None
-    centroid: Point3 | None = None
+    perimeter_m: float | None = None  # 闭合且非退化状态给出（解析式，含弧精确）
+    centroid: Point3 | None = None  # 仅 VALID
+    closed: bool | None = None
+    is_valid: bool | None = None  # shapely 有效性；未构造多边形时 None
+    is_simple: bool | None = None  # 边界是否自交
+    self_intersection_reason: str | None = None
+    defects: list[str] = Field(default_factory=list)  # 全部缺陷（不止主状态）
     duplicate_point_indices: list[int] = Field(default_factory=list)
-    discretized: bool = False  # 含圆弧离散近似
-    discretization_tolerance: float | None = None  # 图纸原始单位
+    #: 近似标记（决策点 3）：approx=false 为解析式/纯直线（精确层），true 为含弧离散
+    approx: bool = False
+    approx_tolerance: float | None = None  # sagitta 容差，图纸原始单位
+    approx_segments: int | None = None  # 含弧边界离散段数
+    approx_area_error_bound_m2: float | None = None  # 理论误差上界（圆弓面积和）
+    #: holes_mode=auto 时实际扣除的孔：[{handle, area_m2}]
+    holes: list[dict[str, Any]] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
 
 
@@ -330,6 +353,12 @@ class LineStatsItem(BaseModel):
     group_key: dict[str, Any]  # {"layer":…, "linetype":…, "color":…}
     total_length_m: float
     segment_count: int
+    #: min_len_filter 过滤掉的条数（按组，绝不静默）
+    min_len_filtered_count: int = 0
+    #: 因 include_closed_polylines=False 被排除的闭合多段线数（按组）
+    excluded_closed_count: int = 0
+    #: 长度全部为解析式计算（LINE/ARC/含弧多段线均精确），无离散近似
+    exact: bool = True
     #: 快照不完整（截断/xref 未展开）时必须为 True——此总量不是全称结论
     partial: bool = False
 
@@ -337,10 +366,15 @@ class LineStatsItem(BaseModel):
 class BlockCountItem(BaseModel):
     kind: Literal["block_count"] = "block_count"
     block_name: str
-    reference_count: int  # 阵列插入按展开实例数计
+    reference_count: int  # INSERT 数 × 阵列因子，含嵌套展开
+    #: 嵌套块定义内部 INSERT 贡献的实例数（展开部分）
+    nested_instance_count: int = 0
     #: 同上：不完整快照上的计数必须显式标注 partial
     partial: bool = False
+    #: ATTRIB 存在但值为空串的句柄
     empty_attribute_handles: list[str] = Field(default_factory=list)
+    #: 块定义有 ATTDEF 但实例缺失该属性的句柄
+    missing_attribute_handles: list[str] = Field(default_factory=list)
     duplicate_keys: dict[str, list[str]] = Field(default_factory=list)  # 主键值 → 句柄列表
     warnings: list[str] = Field(default_factory=list)
 
@@ -370,30 +404,61 @@ class CalcError(BaseModel):
     message: str
 
 
+class EffectiveParams(BaseModel):
+    """计算时生效参数快照（决策点 6，强制）。
+
+    所有计算结果（CalcResult）必须携带；Phase 3 起 Issue 亦必须携带（dict 形式），
+    NUM-001 结论必须能回溯比对时的 holes_mode 与 truncated 状态。
+    """
+
+    unit: str | None = None  # LengthUnit 值；blocks 模式允许 None（计数不涉长度）
+    unit_source: str = "unknown"
+    mode: str = ""
+    layer: list[str] | None = None
+    holes_mode: Literal["none", "auto"] = "none"
+    tolerance: float | None = None  # sagitta 容差，图纸原始单位
+    include_closed_polylines: bool = False
+    min_len_filter: float | None = None  # 图纸原始单位，不做任何单位换算
+    threshold_unit: str | None = None  # 回显 min_len_filter 的单位语义
+    group_by: str | None = None
+    block_name: list[str] | None = None
+    attribute_key: str | None = None
+    expand_nested: bool = True
+    max_depth: int | None = None
+    truncated: bool = False
+    scope_partial: bool = False
+    interrupted: bool = False
+
+
 class CalcResult(BaseModel):
     """drawing_hash 为内容级绑定哈希（snapshot.bound_hash()）；file_hash 辅助溯源。"""
 
     drawing_hash: str
-    unit: LengthUnit  # 计算一旦发生，单位必须确定
+    unit: LengthUnit | None  # 面积/长度/距离模式必填（校验器强制）；blocks/texts 可 None
     unit_source: str
     mode: Literal["polygons", "lines", "blocks", "texts", "distance"]
     #: 作用域声明（必填）：不完整快照上的聚合结论由本结构 + 校验器强制标记
     scope: CalcScope
+    #: 生效参数快照（必填，决策点 6）
+    effective_params: EffectiveParams
     items: list[Union[PolygonCalcItem, LineStatsItem, BlockCountItem]] = Field(
         default_factory=list
     )
+    #: 计算口径摘要（小计、排除数、阈值回显、孔洞信息等；聚合口径说明放这里）
+    summary: dict[str, Any] = Field(default_factory=dict)
     errors: list[CalcError] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     duration_ms: float = 0.0
     file_hash: str | None = None
     hash_mode: HashMode | None = None
+    interrupted: bool = False
 
     @model_validator(mode="after")
     def _partial_aggregates_must_be_flagged(self) -> "CalcResult":
         """P0-1 强制：不完整作用域上的聚合条目必须 partial=True，否则拒绝构造。
 
         这把"截断污染下游结论"从编码约定升级为类型层面的硬约束——
-        Phase 2 引擎忘记标记就直接构造失败，测试无法通过。
+        引擎忘记标记就直接构造失败，测试无法通过。
         """
         if self.scope.partial or self.scope.truncated:
             for item in self.items:
@@ -404,6 +469,15 @@ class CalcResult(BaseModel):
                         f"partial=True（handle/组：{getattr(item, 'group_key', None) or getattr(item, 'block_name', None)}）；"
                         "禁止输出无标记的全称总量结论。"
                     )
+        return self
+
+    @model_validator(mode="after")
+    def _unit_required_for_metric_modes(self) -> "CalcResult":
+        """面积/长度/距离涉及量纲，单位未知即拒绝（不得默认毫米）；纯计数模式豁免。"""
+        if self.mode in ("polygons", "lines", "distance") and self.unit is None:
+            raise ValueError(
+                f"mode={self.mode} 涉及长度/面积量纲，unit 不得为 None（未知单位必须显式提供）。"
+            )
         return self
 
 
