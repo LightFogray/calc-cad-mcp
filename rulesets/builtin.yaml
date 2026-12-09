@@ -1,0 +1,32 @@
+# 内置规则集（Phase 3 首批 8 条；本文件随 Step 逐步补齐）
+# 约定：target 显式；GEO-004 默认 disabled（须项目显式给 threshold 开启）。
+rule_set_version: "builtin-1.0.0"
+
+rules:
+  - rule_id: GEO-001
+    name: 多段线闭合
+    description: 目标图层多段线必须闭合；未闭合输出 not_closed，绝不自动连接首尾
+    target:
+      layers: ["墙线"]          # 示例值：正式使用时按项目图层配置
+      entity_types: [LWPOLYLINE, POLYLINE]
+    checks: [polyline_closed]
+    params: {}
+    severity: error
+    enabled: true
+    reference: null
+    output_fields: [handle, layer, status, first_vertex]
+
+  - rule_id: GEO-002
+    name: 闭合边界几何有效
+    description: 闭合多边形必须无自交/退化/重复点；holes_mode=none 且存在候选内环时强制 warning
+    target:
+      layers: ["墙线"]
+      entity_types: [LWPOLYLINE, POLYLINE]
+    checks: [polygon_validity]
+    params:
+      tolerance: 0.01    # sagitta 容差（图纸原始单位）
+      holes_mode: none   # none | auto
+    severity: error
+    enabled: true
+    reference: null
+    output_fields: [handle, layer, status, defects]

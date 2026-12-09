@@ -321,6 +321,13 @@ class Issue(BaseModel):
     hash_mode: HashMode | None = None
     #: 计算时生效参数快照（决策点 6）：NUM-001 结论必须能回溯 holes_mode 与 truncated
     effective_params: dict[str, Any] | None = None
+    #: 检查时作用域快照（P1-1）；截断状态随行携带（P0-1）
+    scope: dict[str, Any] | None = None
+    truncated: bool = False
+    #: 夹具版本（黄金夹具场景预留；普通 DXF 快照为 None）
+    fixture_version: str | None = None
+    #: DAT-002 sensitive 规则强制脱敏标记（保留首尾各 1 字符）
+    masked_by_rule: bool = False
 
 
 class PolygonCalcItem(BaseModel):
@@ -486,6 +493,18 @@ class RuleSetInfo(BaseModel):
     content_hash: str
     rule_count: int
     disabled_count: int
+    rule_set_version: str = ""
+
+
+class DisabledRuleInfo(BaseModel):
+    """未执行规则与原因：disabled_by_config / missing_param / unit_unknown。
+
+    区分"未检查"与"检查通过"——报告必须显著呈现，禁止混淆。
+    """
+
+    rule_id: str
+    reason: Literal["disabled_by_config", "missing_param", "unit_unknown"]
+    detail: str = ""
 
 
 class CheckReport(BaseModel):
@@ -505,6 +524,12 @@ class CheckReport(BaseModel):
     hash_mode: HashMode | None = None
     #: 快照是否被截断（汇总 Sheet 必须显著标注"部分检查（非全量）"）
     truncated: bool = False
+    #: 检查作用域（xrefs_included=false 等声明必须在报告中显著呈现）
+    scope: CalcScope | None = None
+    #: 本次检查生效参数（统一要求：所有报告必含 effective_params）
+    effective_params: dict[str, Any] = Field(default_factory=dict)
+    #: 未执行规则清单与原因（统一要求：所有报告必含 disabled_rules）
+    disabled_rules: list[DisabledRuleInfo] = Field(default_factory=list)
 
 
 class DiffChange(BaseModel):
@@ -558,6 +583,8 @@ class ToolResponse(BaseModel):
 
     P0-1：truncated 必须出现在顶层（读取截断或返回条数截断任一发生即为 True），
     不得只埋在 warnings 里——下游与用户必须第一眼可见。
+    Phase 3：run_rules / export_report 额外在顶层透传 status / scope /
+    rule_set_version / issue_count / report_id（其余工具保持 None）。
     """
 
     ok: bool
@@ -566,3 +593,8 @@ class ToolResponse(BaseModel):
     drawing_hash: str | None = None
     truncated: bool = False
     warnings: list[str] = Field(default_factory=list)
+    status: str | None = None
+    scope: dict[str, Any] | None = None
+    rule_set_version: str | None = None
+    issue_count: int | None = None
+    report_id: str | None = None

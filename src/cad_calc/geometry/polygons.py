@@ -261,7 +261,7 @@ def _one_circle(rec) -> PolygonCalcItem:
 def _detect_holes(items, polys, holes_mode: str):
     """嵌套包含检测（纯几何 within，不依赖顶点顺序/线段方向——决策点 2）。
 
-    返回 (候选孔数量, 扣除说明列表)。items 为 PolygonCalcItem 列表，
+    返回 (候选内环 handle 列表, 扣除说明列表)。items 为 PolygonCalcItem 列表，
     polys 为 handle→shape 映射；depth 奇偶决定孔/岛，扣除量按"有效贡献"递归计算。
     """
     handles = [it.handle for it in items]
@@ -294,6 +294,7 @@ def _detect_holes(items, polys, holes_mode: str):
 
     candidates = [h for h in handles if depth(h) >= 1]
     deductions: list[dict] = []
+    candidate_pairs = [(parent_of[h], h) for h in candidates if parent_of.get(h)]
     if holes_mode == "auto":
         by_handle = {it.handle: it for it in items}
         for h in candidates:
@@ -318,7 +319,20 @@ def _detect_holes(items, polys, holes_mode: str):
                 "handle": d["handle"],
                 "area_m2": float(d["deducted_area_m2"]),
             })
-    return len(candidates), deductions
+    return candidate_pairs, deductions
+
+
+def evaluate_polygon(rec, tolerance: float = 0.01):
+    """公开的单实体多边形判定（GEO-001/002 复用，与 compute_polygons 同一实现）。"""
+    return _one_polygon(rec, tolerance)
+
+
+def detect_holes(items, polys, holes_mode: str):
+    """公开的候选内环检测（GEO-002 复用）。
+
+    返回 (候选内环 (外环handle, 内环handle) 列表, auto 模式扣除明细)。
+    """
+    return _detect_holes(items, polys, holes_mode)
 
 
 def compute_polygons(
@@ -379,7 +393,8 @@ def compute_polygons(
                 batch.fail(rec.handle, "CALC_FAILED", f"{type(exc).__name__}: {exc}")
 
         # 孔洞（仅对 valid 且面积>0 的多边形做纯几何包含判定）
-        candidate_count, deductions = _detect_holes(items, polys, holes_mode)
+        candidate_pairs, deductions = _detect_holes(items, polys, holes_mode)
+        candidate_count = len(candidate_pairs)
 
         # 出口一次性单位换算（面积→m²、周长/质心坐标→m、误差上界→m²）
         for it in items:
