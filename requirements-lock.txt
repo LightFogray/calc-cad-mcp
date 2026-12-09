@@ -1,4 +1,4 @@
-# requirements-lock.txt — 实测锁定版本（Python 3.14.5 / Windows，验证日期 2026-12-09）
+# requirements-lock.txt — 实测锁定版本（Python 3.14.5 / Windows，验证日期 2026-12-09；含 Phase 2 新增 shapely/openpyxl）
 # CI（.github/workflows/ci.yml）按本文件安装，保证测试跑在与开发一致的依赖版本上。
 annotated-doc==0.0.7
 annotated-types==0.8.0
@@ -9,6 +9,7 @@ click==8.5.1
 colorama==0.4.6
 coverage==7.18.0
 cryptography==51.0.1
+et_xmlfile==2.0.0
 ezdxf==1.4.5
 fonttools==4.69.1
 h11==0.16.0
@@ -23,6 +24,7 @@ mcp==2.3.0
 mcp-types==2.3.0
 mdurl==0.1.2
 numpy==2.5.5
+openpyxl==3.1.5
 opentelemetry-api==1.46.1
 packaging==26.4
 pluggy==1.7.0
@@ -40,6 +42,7 @@ referencing==0.37.0
 rich==15.0.0
 rpds-py==2026.9.1
 ruff==0.17.6
+shapely==2.2.0
 shellingham==1.5.4
 sse-starlette==3.7.1
 starlette==1.10.0

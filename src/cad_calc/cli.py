@@ -201,6 +201,86 @@ def extract_cmd(
         _echo_json(data)
 
 
+# ───────────────────────────── compute ─────────────────────────────
+
+
+@app.command("compute")
+def compute_cmd(
+    path: str = typer.Argument(..., help="DXF 文件路径"),
+    mode: str = typer.Option("area", "--mode", help="area|polygons / length|lines / blocks"),
+    layer: Optional[List[str]] = typer.Option(None, "--layer", "-l"),
+    unit: Optional[str] = typer.Option(None, "--unit", help="mm|cm|m；图纸单位未知时必须提供"),
+    group_by: str = typer.Option("layer", "--group-by", help="layer|linetype|color"),
+    min_len: Optional[float] = typer.Option(
+        None, "--min-len", help="碎线阈值（图纸原始单位，不做任何单位换算）"),
+    tolerance: float = typer.Option(0.01, "--tolerance", help="sagitta 容差（图纸单位）"),
+    holes_mode: str = typer.Option("none", "--holes-mode", help="none|auto"),
+    include_closed: bool = typer.Option(False, "--include-closed-polylines"),
+    block: Optional[List[str]] = typer.Option(None, "--block", help="块名（可多次）"),
+    attribute_key: Optional[str] = typer.Option(None, "--attribute-key"),
+    expand_nested: bool = typer.Option(True, "--expand-nested/--no-expand-nested"),
+    fmt: str = typer.Option("json", "--format", help="json | xlsx | md"),
+    out: Optional[Path] = typer.Option(None, "--out", help="输出文件（xlsx/md 必填）"),
+    progress: bool = typer.Option(False, "--progress", help="进度输出到 stderr"),
+) -> None:
+    """确定性几何计算：面积/线长/块统计（含 scope 与 effective_params）。"""
+    from .core.registry import default_registry
+    from .geometry import compute_line_stats, compute_polygons
+    from .geometry.blocks import count_block_references
+    from .reporting.compute_export import export_compute_markdown, export_compute_xlsx
+
+    if fmt not in ("json", "xlsx", "md"):
+        _fail(CadCalcError("INVALID_ARGUMENT", f"无效 --format：{fmt}（json/xlsx/md）"))
+    if fmt in ("xlsx", "md") and out is None:
+        _fail(CadCalcError("INVALID_ARGUMENT", f"--format {fmt} 需要 --out 指定输出文件。"))
+    try:
+        snapshot = load_drawing(path, unit=unit)
+        cb = None
+        if progress:
+            def cb(done: int, total: int) -> None:
+                typer.echo(f"… {done}/{total}", err=True)
+        mode_norm = {"area": "polygons", "length": "lines"}.get(mode, mode)
+        if mode_norm == "polygons":
+            result = compute_polygons(snapshot, layer=layer, tolerance=tolerance,
+                                      holes_mode=holes_mode, progress_cb=cb)
+        elif mode_norm == "lines":
+            result = compute_line_stats(snapshot, group_by=group_by,
+                                        min_len_filter=min_len,
+                                        include_closed_polylines=include_closed,
+                                        layer=layer, progress_cb=cb)
+        elif mode == "blocks":
+            result = count_block_references(snapshot, block_name=block,
+                                            attribute_key=attribute_key,
+                                            expand_nested=expand_nested, progress_cb=cb)
+        else:
+            _fail(CadCalcError(
+                "INVALID_ARGUMENT",
+                f"无效 --mode：{mode}（area/length/blocks）。",
+            ))
+    except CadCalcError as exc:
+        _fail(exc)
+    except ValueError as exc:
+        _fail(CadCalcError("INVALID_ARGUMENT", f"计算参数无效：{exc}"))
+    report_id = default_registry().put(result, kind="calc")
+    if fmt == "xlsx":
+        export_compute_xlsx(result, out)
+        typer.echo(f"已写出 xlsx：{out}（report_id={report_id}）", err=True)
+        return
+    if fmt == "md":
+        export_compute_markdown(result, out, source=path)
+        typer.echo(f"已写出 md：{out}（report_id={report_id}）", err=True)
+        return
+    payload = result.model_dump(mode="json")
+    payload["report_id"] = report_id
+    if out is not None:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(payload, ensure_ascii=False, indent=2),
+                       encoding="utf-8")
+        typer.echo(f"已写出 JSON：{out}（report_id={report_id}）", err=True)
+    else:
+        _echo_json(payload)
+
+
 # ───────────────────────────── serve ─────────────────────────────
 
 

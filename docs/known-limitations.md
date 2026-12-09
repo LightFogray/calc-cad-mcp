@@ -75,7 +75,27 @@
 ## 版本验证声明
 
 23. 本仓库在以下版本实测通过（2026-12-09，Windows / Python 3.14.5）：`mcp 2.3.0`、
-    `ezdxf 1.4.5`、`pydantic 2.14.4`、`typer 0.29.3`。`requirements-lock.txt` 锁定全套传递依赖，
-    CI（`.github/workflows/ci.yml`）按 lock 文件安装。`mcp_server.py` 中的 1.x FastMCP 兼容
-    导入分支**未经测试**，不属于支持范围——"两个都支持"不被声称，只有锁定的版本被验证。
+    `ezdxf 1.4.5`、`pydantic 2.14.4`、`typer 0.29.3`、`shapely 2.2.0`、`openpyxl 3.1.5`。
+    `requirements-lock.txt` 锁定全套传递依赖，CI（`.github/workflows/ci.yml`）按 lock 文件安装。
+    `mcp_server.py` 中的 1.x FastMCP 兼容导入分支**未经测试**，不属于支持范围——
+    "两个都支持"不被声称，只有锁定的版本被验证。
+
+## Phase 2 计算口径补充（0.2.0 新增）
+
+24. **精度分层**：LINE/ARC 长度、含弧多段线周长、CIRCLE 面积/周长均为解析式（浮点级）；
+    纯直线多边形面积 ~1e-15 相对；**仅含弧闭合多边形面积为离散近似**（approx=true +
+    sagitta 容差 + 理论误差上界，结果字段 `approx_area_error_bound_m2`）。
+    两类精度承诺不混用（基准分桶：exact ≤1e-9；arc ≤1e-4 + |Δ|≤1e-9 兜底）。
+25. **孔洞语义**：holes_mode=none（默认）只检测候选内环并警告"面积可能偏大"，不扣除；
+    auto 用纯几何包含（不依赖顶点绕向）+ 奇偶嵌套深度扣孔，逐孔输出扣除量。
+    孔洞判定基于同层闭合多边形之间的包含关系，不解析 HATCH/MPOLYGON。
+26. **蝴蝶结（自交）**：鞋带面积正负互消不可信——非简单环以 buffer(0) 覆盖面积区分
+    "共线塌缩（degenerate）"与"真自交（self_intersecting）"；两种状态的面积均为 None。
+27. **嵌套块计数**：自模型空间向下传播（阵列因子相乘），深度上限 8、循环引用保护；
+    超限产生 warning 且计数可能偏小（不冒充完整）。
+28. **min_len_filter**：阈值单位恒为图纸原始单位（不做任何换算），结果与日志回显
+    threshold_unit=drawing_units(<单位>)；图纸单位未知时该参数被拒绝（UNIT_UNKNOWN）。
+29. **baseline COM 属性依赖**：AutoCAD 各版本 COM 暴露的属性可能有差异（如 LWPolyline
+    无 Length 属性时该行记 note 跳过）；采集脚本在实机上的可用属性以运行输出为准，
+    缺失项转人工录入。
 

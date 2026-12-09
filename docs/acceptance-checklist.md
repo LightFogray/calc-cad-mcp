@@ -16,19 +16,20 @@
 
 **G2 未过之前，Phase 2 的数值验收不具备意义**（对照基准本身未校准）。
 
-## 〇.5、数值基准自动化（P0-2，Phase 2 交付物设计，此处冻结方案）
+## 〇.5、数值基准自动化（P0-2）—— ✅ Phase 2 已交付
 
-人工填表不可回归。Phase 2 将交付 `benchmarks/autocad_baseline.py`（COM 驱动）：
+- `scripts/baseline_autocad.py`：COM 只读采集（ReadOnly 打开/不保存），按句柄导出
+  原生 Area/Length/ArcLength/Circumference；无 COM 环境结构化降级为人工录入（退出码 3）。
+- `scripts/baseline_template.csv`：人工录入模板（同构 schema，AREA/LIST/MEASUREGEOM 查询）。
+- `scripts/compare_baseline.py`：自动比对 + 相对误差表（CSV+Markdown）+ 阈值判定；
+  分桶不混用：exact 桶 rel≤1e-9（固定不放宽）；arc 桶 rel≤1e-4 或 |Δ|≤1e-9 绝对兜底，
+  且成组输出 sagitta 容差/离散段数/理论误差上界；误差超自报上界 → unexplained_error。
+- 比对逻辑有独立单元测试（tests/test_baseline_compare.py，含分桶断言与
+  unexplained 夹缝构造）。
 
-1. 对同一批夹具 + 真实图在 AutoCAD 中调用原生查询（AREA / MEASUREGEOM / DIST / LIST），
-   按句柄导出 CSV 基准（`benchmarks/baseline-<drawing_hash[:8]>.csv`）；
-2. `compute_geometry` 结果与 CSV 自动比对，输出逐对象相对误差表；
-3. 阈值分档，**不混用**：
-   - 纯直线段多段线（无弧）：相对误差 < 1e-9（接近机器精度）；
-   - 含弧边界：单独阈值，随结果输出 `discretization_tolerance` 与理论误差上界
-     （弦线近似误差公式），禁止与纯多段线共用指标；
-4. 基准 CSV 入库（绑定 drawing_hash），CI 可重复执行（COM 部分在装有 AutoCAD 的
-   本机跑，产出 CSV 后 CI 只做比对）。
+**当前状态**：合成夹具的解析解基准已在 CI 内回归（156 个测试）。真实工程图的
+AutoCAD 实机基准按用户决定推迟到多阶段完成后统一执行（届时用模式 A 采集 +
+模式 B 抽查，记录进下表）。
 
 ## 一、必备用例（各至少 1 例真实图纸）
 

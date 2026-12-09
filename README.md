@@ -23,8 +23,9 @@ python -m venv .venv
 复现**实测锁定版本**（推荐，CI 同款）：`pip install -r requirements-lock.txt && pip install --no-deps -e .`
 
 **实测版本声明（2026-12-09，Windows / Python 3.14.5）**：`mcp 2.3.0`、`ezdxf 1.4.5`、
-`pydantic 2.14.4`、`typer 0.29.3`。MCP 集成仅在 mcp 2.x 上验证（lock 文件锁定）；
-源码中的 1.x 兼容导入分支未经测试，不在支持范围内。此为实测结论与日期，非通用承诺。
+`pydantic 2.14.4`、`typer 0.29.3`、`shapely 2.2.0`、`openpyxl 3.1.5`。MCP 集成仅在
+mcp 2.x 上验证（lock 文件锁定）；源码中的 1.x 兼容导入分支未经测试，不在支持范围内。
+此为实测结论与日期，非通用承诺。
 
 COM 在线后端（Phase 5）依赖按需安装：`pip install -e ".[com]"`。
 
@@ -36,6 +37,12 @@ COM 在线后端（Phase 5）依赖按需安装：`pip install -e ".[com]"`。
 .venv\Scripts\cadcalc extract 图纸.dxf --layer 墙线                       # 按图层提取实体（JSON）
 .venv\Scripts\cadcalc extract 图纸.dxf --type INSERT --format csv --out e.csv
 .venv\Scripts\cadcalc inspect 图纸.dwg                                    # → 结构化拒绝 + 转换指引（退出码 2）
+# Phase 2：确定性计算
+.venv\Scripts\cadcalc compute 图纸.dxf --mode area [--layer 墙线 --holes-mode auto --tolerance 0.01]
+.venv\Scripts\cadcalc compute 图纸.dxf --mode length [--group-by layer --min-len 0.5]
+.venv\Scripts\cadcalc compute 图纸.dxf --mode blocks [--attribute-key 编号]
+.venv\Scripts\cadcalc compute 图纸.dxf --mode area --format xlsx --out 报告.xlsx   # Params/Items 双表
+.venv\Scripts\cadcalc compute 图纸.dxf --mode length --format md --out 摘要.md
 ```
 
 `inspect` 文本输出示例（真实运行结果节选）：
@@ -78,7 +85,29 @@ geometry_hash: 343b2a75a97ae330af6b26ff1872b4780fa87e9958b0d75c9d36d23f5fc0fb1
 
 等价命令：`.venv\Scripts\cadcalc serve` 或 `.venv\Scripts\cadcalc-mcp.exe`。
 
-## MCP 工具（Phase 1 已实现 2/9，命名固定，不扩充绘图类工具）
+## 数值基准（Phase 2 起，双模式）
+
+数值正确性不靠口头保证：`compute` 结果与 **AutoCAD 原生查询**自动比对。
+
+**模式 A · COM 自动采集**（本机装有 AutoCAD，`pip install -e ".[com]"`）：
+
+```bash
+.venv\Scripts\python scripts\baseline_autocad.py 图纸.dxf --out baseline.csv
+.venv\Scripts\python scripts\compare_baseline.py baseline.csv --dxf 图纸.dxf --out cmp.csv --md cmp.md
+```
+
+COM 全程只读（ReadOnly 打开、`Close(False)` 不保存），按句柄导出原生
+`Area / Length / ArcLength / Circumference`。
+
+**模式 B · 人工录入降级**（无 AutoCAD / 无 pywin32 时）：复制 `scripts\baseline_template.csv`，
+在 CAD 中用 `AREA` / `LIST` / `MEASUREGEOM` 查询后填表（列结构与 COM 模式完全一致），
+再运行同一条 `compare_baseline.py`。COM 缺失时采集脚本输出结构化指引（退出码 3）。
+
+**阈值分桶（不混用）**：纯直线/解析 exact 桶相对误差 ≤1e-9；含弧面积 arc 桶 ≤1e-4
+（另有 |Δ|≤1e-9 绝对兜底），成组输出 sagitta 容差、离散段数、理论误差上界、实测相对误差；
+实测误差超过自报上界 → `unexplained_error`（离散解释不了，疑似真 bug）。退出码 0/1 即判定。
+
+## MCP 工具（Phase 1–2 已实现 4/9，命名固定，不扩充绘图类工具）
 
 每个工具的返回都走统一信封：`{ok, data, drawing_hash, truncated, warnings}` 或
 `{ok:false, error:{code, message, remediation, context}}`——错误必为结构化错误码，绝无裸异常文本。
@@ -131,6 +160,57 @@ DWG 输入的返回示例：
   }
 }
 ```
+
+### `compute_geometry(path, layer?, mode="polygons", unit?, tolerance=0.01, backend="auto", holes_mode="none", ...)`
+
+正确调用：
+
+```json
+{"name": "compute_geometry",
+ "arguments": {"path": "D:/图纸/一层平面.dxf", "mode": "area", "tolerance": 0.01}}
+```
+
+返回示例（真实运行节选，chinese_content.dxf 墙体 6000×3000mm）：
+
+```json
+{
+  "ok": true,
+  "data": {
+    "mode": "polygons", "unit": "mm", "unit_source": "header_insunits",
+    "report_id": "rpt-992dfef6f435",
+    "items": [{"kind": "polygon", "handle": "8c", "layer": "建筑-墙体",
+               "status": "valid", "area_m2": 18.0, "perimeter_m": 18.0,
+               "approx": false, "defects": []}],
+    "summary": {"holes_mode": "none", "candidate_holes_detected": 0, "holes_deducted": 0},
+    "scope": {"model_space_only": true, "xrefs_included": false, "partial": false},
+    "effective_params": {"unit": "mm", "tolerance": 0.01, "holes_mode": "none",
+                          "truncated": false}
+  },
+  "drawing_hash": "343b2a75a97a…fc0fb1",
+  "truncated": false,
+  "warnings": []
+}
+```
+
+未闭合多段线返回 `"status": "not_closed", "area_m2": null`——**绝不自动连接首尾**。
+含弧面积为离散近似：`"approx": true, "approx_tolerance": 0.01,
+"approx_segments": 249, "approx_area_error_bound_m2": 1.04e-05`，引用时必须原样转述。
+单位未知时传 `unit`（mm/cm/m），否则返回 `UNIT_UNKNOWN`；`min_len_filter` 单位为图纸
+原始单位，**不做任何单位换算**。
+
+### `count_blocks(path, block_name?, attribute_key?, backend="auto", expand_nested=true)`
+
+正确调用：
+
+```json
+{"name": "count_blocks",
+ "arguments": {"path": "D:/图纸/属性块测试.dxf", "attribute_key": "编号"}}
+```
+
+返回示例（真实运行节选）：阀门 `reference_count: 4`、空编号句柄 1 个、
+`duplicate_keys: {"V-001": ["90", "92", ...]}`（重复主键 ×2）；`nested_instance_count`
+单列嵌套展开贡献；循环引用/超深度会产生 warnings 而非静默。计数不涉及长度单位，
+图纸单位未知也可用。
 
 ### `extract_entities(path, layer?, entity_type?, block_name?, backend="auto", space="model", has_attributes?, limit=500)`
 
@@ -193,8 +273,8 @@ docs/           已知限制 / 真实图纸验收清单 / Skill 指令文本
 
 | 阶段 | 内容 | 状态 |
 |---|---|---|
-| P1 | 数据模型 + DXF 适配器 + inspect/extract + CLI + 测试 | ✅ 本次交付 |
-| P2 | geometry 引擎（多边形/线统计/块计数/文本表格）+ 数值验收 | ⬜ |
+| P1 | 数据模型 + DXF 适配器 + inspect/extract + CLI + 测试 | ✅ |
+| P2 | geometry 引擎（多边形/线统计/块计数）+ 数值基准（COM/人工双模式） | ✅ 本次交付 |
 | P3 | 规则引擎（YAML，8 条内置规则）+ Excel/Markdown 报告 | ⬜ |
 | P4 | diff 快照比对 + distance_check | ⬜ |
 | P5 | ComAdapter 只读快照（句柄回传控制端高亮） | ⬜ |

@@ -2,6 +2,30 @@
 
 本项目按阶段交付，每阶段结束更新本文件。
 
+## [0.2.0] — 2026-12-09 — Phase 2：几何计算引擎 + 数值基准验收
+
+- **geometry 纯函数引擎**（输入 DrawingSnapshot，无 IO/无 COM/无副作用）：
+  - compute_polygons：独立状态码（not_closed / self_intersecting / duplicate_points /
+    degenerate_single_vertex / degenerate_two_vertices / degenerate / valid）；
+    面积仅 valid 输出；周长恒解析式（含弧精确）；蝴蝶结鞋带互消用 buffer(0) 甄别；
+    holes_mode none/auto（纯几何包含 + 奇偶嵌套 + 逐孔扣除量 + 候选内环警告）；
+    含弧面积离散近似（approx + sagitta 容差 + 段数 + 理论误差上界）。
+  - compute_line_stats：解析式长度聚合（layer/linetype/color 分组）、闭合多段线默认排除
+    （excluded_closed_count 回显、共用唯一闭合判定）、min_len_filter（图纸原始单位，
+    threshold_unit 回显、单位未知即拒绝）。
+  - count_block_references：INSERT×阵列因子、嵌套自顶向下传播（循环保护 + 深度上限 8）、
+    空值两档（空串 vs 缺 ATTDEF）、主键重复清单；计数不涉量纲（unit 可 None）。
+- **截断/作用域（决策点 1–6 全部落地）**：EffectiveParams 必填快照（unit/holes_mode/
+  tolerance/include_closed_polylines/min_len_filter/threshold_unit/truncated/scope…）；
+  PolylineStatus 改名 not_closed（无别名）；CalcResult.summary；中断→partial；
+  xref 候选内环警告；误差阈值相对+绝对双轨（1e-9 / 1e-4 分桶不混用）。
+- **数值基准**：scripts/baseline_autocad.py（COM 只读采集，降级人工录入）、
+  baseline_template.csv、compare_baseline.py（自动比对 + 分桶阈值 + unexplained_error +
+  CSV/Markdown 报告）。
+- **CLI/MCP**：cadcalc compute（json/xlsx/md；xlsx 含 Params/Items 双表）；
+  MCP compute_geometry / count_blocks（4/9）。
+- 测试 96 → 156 全绿；ruff 零告警；README/已知限制/验收清单/Skill 同步更新。
+
 ## [0.1.1] — 2026-12-09 — Phase 1 评审修正（进入 Phase 2 前）
 
 按外部评审意见修正，全部有测试锁定：
