@@ -1,0 +1,52 @@
+# 已知限制（Known Limitations）
+
+版本：0.1.0（Phase 1）· 更新于 2026-12-08。逐阶段维护，交付新能力时同步修订本文。
+
+## 输入格式
+
+1. **DWG 不解析**。ezdxf 不是 DWG 转换器。遇到 DWG 一律返回 `UNSUPPORTED_FORMAT` 与两条转换指引：
+   (a) AutoCAD 中另存/导出为 DXF；(b) ODA File Converter 转换（需记录转换器版本以便追溯）。
+2. **PDF / 扫描件 / 光栅图不在本服务范围**。无矢量数据的输入无法计算。
+3. 旧版 DXF（早于 R2007）使用代码页编码，中文文本可能乱码——读取时会产生 warning，需人工抽查。
+
+## 单位
+
+4. 仅支持 **mm / cm / m**（`$INSUNITS` = 4/5/6）。缺失、0（无单位）、英制或其他公制单位（如 km）
+   一律判"未知"：计算入口报 `UNIT_UNKNOWN`，必须显式传 `unit` 参数；**绝不默认猜测为毫米**。
+   显式参数与头变量冲突时会留痕（unit_source=explicit_param + 警告），但真实单位是否正确由调用者负责。
+
+## 外部参照与块
+
+5. **外部参照（xref）仅登记、不展开**：名称与路径进入 `external_refs`，并产生快照级警告
+   "结果只基于主图"。需要含参照的总量时，应先在 AutoCAD 中绑定/合并参照后另存。
+6. **块不做虚拟展开（Phase 1）**：模型空间记录 INSERT 引用，块定义独立存放（块坐标系）。
+   嵌套块的几何展开、深度上限（默认上限 8，超出告警）在 Phase 2 的计算引擎中提供。
+7. **阵列 INSERT**：登记 column_count/row_count；"按展开实例数计数"的统计口径在 Phase 2
+   `count_blocks` 中实现。
+8. 匿名块（如 `*D1` 标注块、箭头块 `_ARCHTICK`）属于图纸真实结构，**登记不丢弃**，属正常输出。
+
+## 实体类型覆盖
+
+9. Phase 1 几何建模覆盖：LINE / CIRCLE / ARC / POINT / LWPOLYLINE / POLYLINE / INSERT / TEXT /
+   MTEXT / DIMENSION。**HATCH / SPLINE / ELLIPSE / LEADER / SOLID 等仅登记**（`geometry=None` +
+   逐实体 warning），不静默丢弃；完整建模排期后续阶段。
+10. **DIMENSION 的 measurement**：ezdxf 生成的标注不含实测值（DXF 组码 42 缺失）时置 None，
+    不猜测；AutoCAD 原生存出的文件若带该值则透传。
+11. **MTEXT 为近似纯文本提取**：去格式码后的文字；分栏、上下标、字段等复杂排版不保证还原。
+
+## 数值口径
+
+12. **圆弧不预离散**：模型保存原始 bulge/角度参数；离散只发生在 Phase 2 计算期，容差可配置且
+    结果必须标注"离散近似"与容差值（此为 Phase 2 验收项）。
+13. 浮点哈希规范化精度为 `%.9g`（几何哈希），极小坐标抖动可能被视作同一几何。
+14. recover 模式可容忍轻微损坏：审计错误/修复计数进入 warnings，损坏实体可能被 ezdxf 丢弃。
+
+## 规模与性能
+
+15. 超大图纸受 `CAD_CALC_MAX_ENTITIES`（默认 200000）保护：超出即截断并告警，绝不静默。
+16. Phase 1 无空间索引（STRtree 于 Phase 4 引入），全量距离检查在大图上为 O(n²)。
+
+## 后端
+
+17. COM 在线后端（Phase 5）：当前显式请求 `backend="com"` 返回 `BACKEND_UNAVAILABLE`。
+18. 受控修复（Phase 6）：当前不存在任何修改图纸的代码路径；`propose_fix` 也未实现。
