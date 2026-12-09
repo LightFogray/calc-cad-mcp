@@ -4,7 +4,7 @@
 import pytest
 
 from cad_calc.core.errors import CadCalcError
-from cad_calc.core.models import CalcResult, LengthUnit
+from cad_calc.core.models import CalcResult, CalcScope, LengthUnit
 from cad_calc.core.paths import ensure_output_dir, normalize_input_file
 from cad_calc.core.registry import ReportRegistry
 
@@ -12,7 +12,7 @@ from cad_calc.core.registry import ReportRegistry
 def _sample_result() -> CalcResult:
     return CalcResult(
         drawing_hash="a" * 64, unit=LengthUnit.MM, unit_source="explicit_param",
-        mode="polygons",
+        mode="polygons", scope=CalcScope(),
     )
 
 

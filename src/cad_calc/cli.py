@@ -70,6 +70,9 @@ def _print_inspect_text(summary: dict) -> None:
         typer.echo(f"外部参照  : {len(xrefs)} 个（未展开，结果仅基于主图）")
     warns = summary.get("warnings") or []
     typer.echo(f"读取器    : {summary.get('reader_version')}   时间: {summary.get('read_at')}")
+    if summary.get("truncated"):
+        typer.echo("!! 截断    : 实体读取被预算截断，本快照不完整——统计结论必须标记 partial，"
+                   "禁止作为全称总量使用")
     typer.echo(f"警告 ({len(warns)}):")
     for w in warns:
         typer.echo(f"  - {w}")
@@ -165,7 +168,9 @@ def extract_cmd(
     except CadCalcError as exc:
         _fail(exc)
     ents: List[EntityRecord] = snapshot.entities
-    truncated = len(ents) > limit
+    read_truncated = bool(snapshot.truncated)
+    limit_truncated = len(ents) > limit
+    truncated = read_truncated or limit_truncated
     returned = ents[:limit]
     if fmt == "csv":
         _write_csv([r.model_dump(mode="json") for r in returned], out)
@@ -183,6 +188,8 @@ def extract_cmd(
         "entity_count": len(ents),
         "returned": len(returned),
         "truncated": truncated,
+        "read_truncated": read_truncated,
+        "limit_truncated": limit_truncated,
         "entities": [r.model_dump(mode="json") for r in returned],
         "warnings": snapshot.warnings,
     }

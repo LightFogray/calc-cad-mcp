@@ -3,6 +3,33 @@
 用途：Phase 1 的合成夹具已覆盖结构正确性；本清单用于**真实工程图**到位后的验收。
 合成版夹具见 `tests/fixtures/`（`tests/make_fixtures.py` 生成），与下表一一对应。
 
+## 〇、Phase 1 验收门禁（放行 Phase 2 数值验收的前提）
+
+| # | 门禁项 | 状态 |
+|---|---|---|
+| G1 | git init + tag `phase1` | ✅ 已完成（tag 锚定 Phase 1 提交） |
+| G2 | 3 张真实工程图跑 inspect：中文图层/文字无乱码、单位正确识别或正确拒绝、实体数与 CAD 一致 | ⬜ 待真实图纸 |
+| G3 | R12 老图单独验证：警告可见且不影响后续 | ⬜ 待真实图纸 |
+| G4 | truncated 字段在 MCP 返回顶层可见 | ✅ 已实现并有测试锁定 |
+| G5 | AI 客户端真实挂载一次，调用 inspect_drawing 并截图留档 | ⬜ 待用户操作 |
+| G6 | README 注明 mcp / ezdxf 实测版本号 | ✅ mcp 2.3.0 / ezdxf 1.4.5（2026-12-09） |
+
+**G2 未过之前，Phase 2 的数值验收不具备意义**（对照基准本身未校准）。
+
+## 〇.5、数值基准自动化（P0-2，Phase 2 交付物设计，此处冻结方案）
+
+人工填表不可回归。Phase 2 将交付 `benchmarks/autocad_baseline.py`（COM 驱动）：
+
+1. 对同一批夹具 + 真实图在 AutoCAD 中调用原生查询（AREA / MEASUREGEOM / DIST / LIST），
+   按句柄导出 CSV 基准（`benchmarks/baseline-<drawing_hash[:8]>.csv`）；
+2. `compute_geometry` 结果与 CSV 自动比对，输出逐对象相对误差表；
+3. 阈值分档，**不混用**：
+   - 纯直线段多段线（无弧）：相对误差 < 1e-9（接近机器精度）；
+   - 含弧边界：单独阈值，随结果输出 `discretization_tolerance` 与理论误差上界
+     （弦线近似误差公式），禁止与纯多段线共用指标；
+4. 基准 CSV 入库（绑定 drawing_hash），CI 可重复执行（COM 部分在装有 AutoCAD 的
+   本机跑，产出 CSV 后 CI 只做比对）。
+
 ## 一、必备用例（各至少 1 例真实图纸）
 
 | # | 场景 | 合成夹具 | 真实图纸文件 | 验收要点 |

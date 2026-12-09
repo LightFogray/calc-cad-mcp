@@ -22,9 +22,12 @@ DETERMINISTIC_NOTE = (
 _DEFAULT_LIMIT = 500
 
 
-def _inspect_drawing(path: str, backend: str = "auto") -> tuple[dict[str, Any], str, list[str]]:
+def _inspect_drawing(
+    path: str, backend: str = "auto"
+) -> tuple[dict[str, Any], str, list[str], bool]:
     snapshot = load_drawing(path, backend=backend)
-    return build_inspect_summary(snapshot), snapshot.drawing_hash, snapshot.warnings
+    data = build_inspect_summary(snapshot)
+    return data, snapshot.drawing_hash, snapshot.warnings, snapshot.truncated
 
 
 def _split_types(entity_type: list[str] | None) -> list[str] | None:
@@ -42,7 +45,7 @@ def _extract_entities(
     space: str = "model",
     has_attributes: bool | None = None,
     limit: int = _DEFAULT_LIMIT,
-) -> tuple[dict[str, Any], str, list[str]]:
+) -> tuple[dict[str, Any], str, list[str], bool]:
     if space not in ("model", "paper", "both"):
         raise invalid_argument_error(f"无效的 space 参数：{space!r}（仅接受 model/paper/both）。")
     if limit < 1:
@@ -57,10 +60,12 @@ def _extract_entities(
     )
     snapshot = load_drawing(path, backend=backend, filters=filt)
     ents = snapshot.entities
-    truncated = len(ents) > limit
+    read_truncated = bool(snapshot.truncated)  # 读取层截断（实体预算）
+    limit_truncated = len(ents) > limit  # 返回层截断（条数上限）
+    truncated = read_truncated or limit_truncated
     returned = ents[:limit]
     warnings = list(snapshot.warnings)
-    if truncated:
+    if limit_truncated:
         warnings.append(
             f"过滤结果共 {len(ents)} 条，超过 limit={limit}，仅返回前 {limit} 条；"
             "请用更精确的过滤条件或调大 limit。"
@@ -69,12 +74,14 @@ def _extract_entities(
         "entity_count": len(ents),
         "returned": len(returned),
         "truncated": truncated,
+        "read_truncated": read_truncated,
+        "limit_truncated": limit_truncated,
         "unit": snapshot.unit.value if snapshot.unit else None,
         "unit_source": snapshot.unit_source,
         "filters": filt.model_dump(mode="json"),
         "entities": [e.model_dump(mode="json") for e in returned],
     }
-    return data, snapshot.drawing_hash, warnings
+    return data, snapshot.drawing_hash, warnings, truncated
 
 
 def register(mcp) -> None:

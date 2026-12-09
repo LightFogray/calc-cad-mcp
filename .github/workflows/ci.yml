@@ -1,0 +1,27 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+    tags: ['phase*']
+  pull_request:
+
+jobs:
+  test:
+    # 与开发环境一致：Windows + Python 3.14 + requirements-lock.txt 锁定版本。
+    # 明确声明：本项目的 MCP 集成实测于 mcp 2.3.0（lock 文件锁定）；源码中的
+    # mcp 1.x 兼容导入分支未经 CI 验证，不属于支持范围。
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Install locked dependencies
+        run: |
+          python -m pip install -r requirements-lock.txt
+          python -m pip install --no-deps -e .
+      - name: Lint
+        run: python -m ruff check src tests
+      - name: Tests
+        run: python -m pytest tests

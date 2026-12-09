@@ -13,7 +13,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Annotated, Any, Literal, Union
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 #: 快照结构版本号；Issue.snapshot_version 引用此值，用于把问题绑定到快照结构版本。
 SCHEMA_VERSION = "1.0"
@@ -259,10 +259,26 @@ class DrawingSnapshot(BaseModel):
     external_refs: list[ExternalRef] = Field(default_factory=list)
     entity_count_by_type: dict[str, int] = Field(default_factory=dict)
     layouts: list[str] = Field(default_factory=list)
+    #: 读取被实体预算（CAD_CALC_MAX_ENTITIES）截断 → 快照不完整；
+    #: 所有基于本快照的聚合结论必须携带 partial 标记，禁止全称总量结论
+    truncated: bool = False
     read_at: datetime
     #: 如 "cad-calc/0.1.0; ezdxf/1.4.x"
     reader_version: str = ""
     warnings: list[str] = Field(default_factory=list)
+
+    def bound_hash(self) -> tuple[str, HashMode]:
+        """内容级绑定哈希（Issue/CheckReport/CalcResult 绑定用）。
+
+        绑定语义（P1-3）：
+        - 优先 geometry_hash（内容级：同一几何重存文件后不变，问题清单跨版本仍有效）；
+        - 无 geometry_hash 时退化为 drawing_hash（COM 快照的 drawing_hash 本身
+          即"文档名 + 实体指纹集合"的几何哈希，见 known-limitations 第 19 条）；
+        - 文件字节哈希仅作辅助溯源字段（file_hash），不作为结论绑定键。
+        """
+        if self.geometry_hash:
+            return self.geometry_hash, HashMode.GEOMETRY
+        return self.drawing_hash, self.hash_mode
 
 
 # ───────────────────── 问题 / 计算结果 / 报告 ─────────────────────
@@ -270,7 +286,11 @@ class DrawingSnapshot(BaseModel):
 
 class Issue(BaseModel):
     """规则检查结论。spec 硬性要求：rule_id/severity/handle/layer/position/expected/
-    actual/message/drawing_hash 字段必须齐备（无对应值时为 None，但字段必须存在）。"""
+    actual/message/drawing_hash 字段必须齐备（无对应值时为 None，但字段必须存在）。
+
+    绑定语义（P1-3）：drawing_hash = 快照的 bound_hash()（内容级，见 DrawingSnapshot.bound_hash），
+    file_hash 为辅助溯源字段。报告中凭 drawing_hash + hash_mode + read_at 可反查唯一快照。
+    """
 
     rule_id: str
     severity: Severity
@@ -286,6 +306,9 @@ class Issue(BaseModel):
     needs_human_review: bool = False
     drawing_hash: str
     snapshot_version: str
+    #: 辅助溯源：来源文件字节哈希（DXF 后端）；COM 快照为 None
+    file_hash: str | None = None
+    hash_mode: HashMode | None = None
 
 
 class PolygonCalcItem(BaseModel):
@@ -307,15 +330,36 @@ class LineStatsItem(BaseModel):
     group_key: dict[str, Any]  # {"layer":…, "linetype":…, "color":…}
     total_length_m: float
     segment_count: int
+    #: 快照不完整（截断/xref 未展开）时必须为 True——此总量不是全称结论
+    partial: bool = False
 
 
 class BlockCountItem(BaseModel):
     kind: Literal["block_count"] = "block_count"
     block_name: str
     reference_count: int  # 阵列插入按展开实例数计
+    #: 同上：不完整快照上的计数必须显式标注 partial
+    partial: bool = False
     empty_attribute_handles: list[str] = Field(default_factory=list)
     duplicate_keys: dict[str, list[str]] = Field(default_factory=list)  # 主键值 → 句柄列表
     warnings: list[str] = Field(default_factory=list)
+
+
+class CalcScope(BaseModel):
+    """计算结果的作用域声明（P0-1 / P1-1）。
+
+    任何聚合结果（面积/长度/数量）必须携带本结构。partial=True 时：
+    - 报告禁止输出"总面积/总长度/总数"这类全称结论，只能输出"部分统计（非全量）"；
+    - 聚合条目自身也必须置 partial=True（CalcResult 校验器强制）。
+    """
+
+    model_space_only: bool = True
+    xrefs_included: bool = False
+    xrefs_seen: list[str] = Field(default_factory=list)
+    #: 不完整来源：读取截断 或 存在未展开的外部参照
+    partial: bool = False
+    truncated: bool = False
+    note: str = ""
 
 
 class CalcError(BaseModel):
@@ -327,16 +371,40 @@ class CalcError(BaseModel):
 
 
 class CalcResult(BaseModel):
+    """drawing_hash 为内容级绑定哈希（snapshot.bound_hash()）；file_hash 辅助溯源。"""
+
     drawing_hash: str
     unit: LengthUnit  # 计算一旦发生，单位必须确定
     unit_source: str
     mode: Literal["polygons", "lines", "blocks", "texts", "distance"]
+    #: 作用域声明（必填）：不完整快照上的聚合结论由本结构 + 校验器强制标记
+    scope: CalcScope
     items: list[Union[PolygonCalcItem, LineStatsItem, BlockCountItem]] = Field(
         default_factory=list
     )
     errors: list[CalcError] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     duration_ms: float = 0.0
+    file_hash: str | None = None
+    hash_mode: HashMode | None = None
+
+    @model_validator(mode="after")
+    def _partial_aggregates_must_be_flagged(self) -> "CalcResult":
+        """P0-1 强制：不完整作用域上的聚合条目必须 partial=True，否则拒绝构造。
+
+        这把"截断污染下游结论"从编码约定升级为类型层面的硬约束——
+        Phase 2 引擎忘记标记就直接构造失败，测试无法通过。
+        """
+        if self.scope.partial or self.scope.truncated:
+            for item in self.items:
+                if isinstance(item, (LineStatsItem, BlockCountItem)) and not item.partial:
+                    raise ValueError(
+                        f"不完整作用域（partial={self.scope.partial}, "
+                        f"truncated={self.scope.truncated}）上的聚合条目必须置 "
+                        f"partial=True（handle/组：{getattr(item, 'group_key', None) or getattr(item, 'block_name', None)}）；"
+                        "禁止输出无标记的全称总量结论。"
+                    )
+        return self
 
 
 class RuleSetInfo(BaseModel):
@@ -347,6 +415,9 @@ class RuleSetInfo(BaseModel):
 
 
 class CheckReport(BaseModel):
+    """drawing_hash 为内容级绑定哈希（snapshot.bound_hash()）；
+    file_hash + read 窗口（started_at）用于反查唯一快照版本。"""
+
     report_id: str  # 供 export_report / propose_fix 引用
     drawing_hash: str
     snapshot_version: str
@@ -356,6 +427,10 @@ class CheckReport(BaseModel):
     params_override: dict[str, Any] = Field(default_factory=dict)
     started_at: datetime
     finished_at: datetime
+    file_hash: str | None = None
+    hash_mode: HashMode | None = None
+    #: 快照是否被截断（汇总 Sheet 必须显著标注"部分检查（非全量）"）
+    truncated: bool = False
 
 
 class DiffChange(BaseModel):
@@ -405,10 +480,15 @@ class ToolError(BaseModel):
 
 
 class ToolResponse(BaseModel):
-    """所有 MCP 工具的统一返回信封：ok + data + drawing_hash + warnings，或结构化 error。"""
+    """所有 MCP 工具的统一返回信封。
+
+    P0-1：truncated 必须出现在顶层（读取截断或返回条数截断任一发生即为 True），
+    不得只埋在 warnings 里——下游与用户必须第一眼可见。
+    """
 
     ok: bool
     data: dict[str, Any] | None = None
     error: ToolError | None = None
     drawing_hash: str | None = None
+    truncated: bool = False
     warnings: list[str] = Field(default_factory=list)

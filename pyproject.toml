@@ -12,7 +12,9 @@ dependencies = [
     "pydantic>=2.6",
     "ezdxf>=1.2",
     "typer>=0.12",
-    "mcp>=1.2",
+    # 锁定实测过的大版本：本仓库仅在 mcp 2.x 上验证（见 requirements-lock.txt 与 README）。
+    # mcp_server.py 保留 1.x FastMCP 兼容导入，但 1.x 路径未经测试，不作承诺。
+    "mcp>=2,<3",
 ]
 
 [project.optional-dependencies]

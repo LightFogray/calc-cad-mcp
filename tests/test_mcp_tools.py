@@ -17,18 +17,24 @@ def test_tools_registered_with_fixed_names():
 
 def test_inspect_impl_returns_summary_and_hash(dxf_factory):
     p = dxf_factory(setup=populate_basic)
-    data, drawing_hash, warnings = _inspect_drawing(str(p))
+    data, drawing_hash, warnings, truncated = _inspect_drawing(str(p))
     assert data["drawing_hash"] == drawing_hash
     assert len(drawing_hash) == 64
     assert data["unit"] == "mm"
+    assert truncated is False
+    assert data["truncated"] is False
+    assert data["scope"]["xrefs_included"] is False
 
 
 def test_extract_impl_truncation_flag(dxf_factory):
     p = dxf_factory(setup=populate_basic)
-    data, h, warnings = _extract_entities(str(p), limit=2)
+    data, h, warnings, truncated = _extract_entities(str(p), limit=2)
     assert data["entity_count"] == 13
     assert data["returned"] == 2
     assert data["truncated"] is True
+    assert data["limit_truncated"] is True
+    assert data["read_truncated"] is False
+    assert truncated is True
     assert any("limit" in w for w in warnings)
 
 
@@ -59,3 +65,14 @@ def test_envelope_success_shape(dxf_factory):
     assert resp["ok"] is True
     assert resp["data"]["drawing_hash"] == resp["drawing_hash"]
     assert isinstance(resp["warnings"], list)
+    # P0-1：truncated 必须在信封顶层
+    assert "truncated" in resp and resp["truncated"] is False
+
+
+def test_envelope_truncated_top_level_on_budget(dxf_factory, monkeypatch):
+    monkeypatch.setenv("CAD_CALC_MAX_ENTITIES", "3")
+    p = dxf_factory(setup=populate_basic)
+    resp = run_tool(_inspect_drawing, str(p))
+    assert resp["ok"] is True
+    assert resp["truncated"] is True          # 顶层可见
+    assert resp["data"]["truncated"] is True  # 汇总内同样可见

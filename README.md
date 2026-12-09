@@ -20,6 +20,12 @@ python -m venv .venv
 .venv\Scripts\python -m pip install -e ".[dev]"
 ```
 
+复现**实测锁定版本**（推荐，CI 同款）：`pip install -r requirements-lock.txt && pip install --no-deps -e .`
+
+**实测版本声明（2026-12-09，Windows / Python 3.14.5）**：`mcp 2.3.0`、`ezdxf 1.4.5`、
+`pydantic 2.14.4`、`typer 0.29.3`。MCP 集成仅在 mcp 2.x 上验证（lock 文件锁定）；
+源码中的 1.x 兼容导入分支未经测试，不在支持范围内。此为实测结论与日期，非通用承诺。
+
 COM 在线后端（Phase 5）依赖按需安装：`pip install -e ".[com]"`。
 
 ## CLI（与 MCP 工具共用同一服务层，可入 CI 批量跑）
@@ -74,9 +80,14 @@ geometry_hash: 343b2a75a97ae330af6b26ff1872b4780fa87e9958b0d75c9d36d23f5fc0fb1
 
 ## MCP 工具（Phase 1 已实现 2/9，命名固定，不扩充绘图类工具）
 
-每个工具的返回都走统一信封：`{ok, data, drawing_hash, warnings}` 或
+每个工具的返回都走统一信封：`{ok, data, drawing_hash, truncated, warnings}` 或
 `{ok:false, error:{code, message, remediation, context}}`——错误必为结构化错误码，绝无裸异常文本。
+**`truncated` 位于信封顶层**（读取截断或返回条数截断任一发生即为 true），绝不埋在 warnings 里。
 **工具描述已声明：结果为确定性计算，不得由模型另行估算或改写数值。**
+
+> 结论完整性约定：快照被截断（实体预算）或存在未展开外部参照时，Phase 2 起的所有聚合结果
+> 必须携带 `scope.partial=true`，报告禁止输出"总面积/总长度/总数"类全称结论
+> （模型层校验器强制，见 `docs/known-limitations.md` 第 20/21 条）。
 
 ### `inspect_drawing(path, backend="auto")`
 

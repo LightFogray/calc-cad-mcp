@@ -442,6 +442,7 @@ class DxfFileAdapter(DrawingAdapter):
             external_refs=xrefs,
             entity_count_by_type=counts,
             layouts=layouts,
+            truncated=budget.exceeded,
             read_at=datetime.now(timezone.utc),
             reader_version=f"cad-calc/{__version__}; ezdxf/{ezdxf.__version__}",
             warnings=warnings,

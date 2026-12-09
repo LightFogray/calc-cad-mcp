@@ -1,7 +1,8 @@
 """cad_calc/tools/_envelope.py — 工具统一信封：异常→结构化错误，绝不抛裸异常文本。
 
-实现函数约定：返回 (data, drawing_hash, warnings) 三元组；
+实现函数约定：返回 (data, drawing_hash, warnings, truncated) 四元组；
 run_tool 负责包装为 ToolResponse 并序列化为 JSON 兼容 dict。
+P0-1：truncated 必须出现在信封顶层。
 """
 
 from __future__ import annotations
@@ -12,12 +13,20 @@ from ..core.errors import CadCalcError
 from ..core.models import ToolResponse
 
 
-def run_tool(fn: Callable[..., tuple[dict[str, Any], str | None, list[str]]],
-             /, *args: Any, **kwargs: Any) -> dict[str, Any]:
+def run_tool(
+    fn: Callable[..., tuple[dict[str, Any], str | None, list[str], bool]],
+    /,
+    *args: Any,
+    **kwargs: Any,
+) -> dict[str, Any]:
     try:
-        data, drawing_hash, warnings = fn(*args, **kwargs)
+        data, drawing_hash, warnings, truncated = fn(*args, **kwargs)
         return ToolResponse(
-            ok=True, data=data, drawing_hash=drawing_hash, warnings=warnings
+            ok=True,
+            data=data,
+            drawing_hash=drawing_hash,
+            truncated=truncated,
+            warnings=warnings,
         ).model_dump(mode="json")
     except CadCalcError as exc:
         return ToolResponse(ok=False, error=exc.to_tool_error()).model_dump(mode="json")

@@ -50,3 +50,32 @@
 
 17. COM 在线后端（Phase 5）：当前显式请求 `backend="com"` 返回 `BACKEND_UNAVAILABLE`。
 18. 受控修复（Phase 6）：当前不存在任何修改图纸的代码路径；`propose_fix` 也未实现。
+
+## 结论完整性与绑定语义（0.1.1 新增）
+
+19. **哈希绑定语义（P1-3）**：Issue / CheckReport / CalcResult 的 `drawing_hash` 字段绑定
+    **内容级哈希**（`DrawingSnapshot.bound_hash()`：优先 geometry_hash，无则退化为 drawing_hash）；
+    文件字节哈希作为 `file_hash` 辅助溯源字段并列输出。COM 快照无文件路径时，几何哈希定义为
+    **文档名 + 实体指纹集合（handle 排序、浮点 %.9g 规范化）**，与 DXF 侧 geometry_hash 同构，
+    保证两端问题清单可互相校验。报告中凭 drawing_hash + hash_mode + 时间窗可反查唯一快照。
+20. **截断污染防护（P0-1）**：快照被实体预算截断时 `snapshot.truncated=True`，且：
+    - 所有聚合结果（CalcResult）必须携带 `scope`，`scope.partial=True`；
+    - 模型层校验器**拒绝构造**未标 `partial=True` 的聚合条目（LineStatsItem / BlockCountItem）；
+      单实体条目（PolygonCalcItem）不受影响——单个闭合多边形的面积在截断快照上仍然有效；
+    - MCP 信封顶层必须暴露 `truncated`（tools/_envelope.py 强制），不得只埋在 warnings；
+    - 报告层（Phase 3）对 partial 结果只能输出"部分统计（非全量）"，禁止全称总量结论。
+21. **xref 作用域（P1-1）**：存在未展开外部参照时 `scope.partial=True` 并列出 `xrefs_seen`，
+    note 提示"总量系统性偏小；如需完整统计请先绑定参照后另存重算"。
+22. **DIMENSION 实测值与 NUM-001 数据源降级路径（P1-2）**：
+    - 优先读 DXF 组码 42（真实 CAD 导出的图纸通常携带）；
+    - 缺失时**不猜测**：Phase 3 的 NUM-001 输出"几何计算值 + 标注文字原文"并列对照，
+      标记 `needs_manual_confirm`（人工确认），不计为 error；
+    - **绝不**把标注文字做字符串解析后当作实测值参与数值比对。
+
+## 版本验证声明
+
+23. 本仓库在以下版本实测通过（2026-12-09，Windows / Python 3.14.5）：`mcp 2.3.0`、
+    `ezdxf 1.4.5`、`pydantic 2.14.4`、`typer 0.29.3`。`requirements-lock.txt` 锁定全套传递依赖，
+    CI（`.github/workflows/ci.yml`）按 lock 文件安装。`mcp_server.py` 中的 1.x FastMCP 兼容
+    导入分支**未经测试**，不属于支持范围——"两个都支持"不被声称，只有锁定的版本被验证。
+
