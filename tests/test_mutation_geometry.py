@@ -65,8 +65,16 @@ def test_mutate_duplicate_vertex(tmp_path):
     assert 1 in item.duplicate_point_indices
 
 
-def test_mutate_unit_mismatch_detected(tmp_path):
-    """单位错配：图纸 $INSUNITS=4(mm)，显式按 cm 读 → 必须警告并留痕。"""
+def test_explicit_unit_override_semantics_and_consequence(tmp_path):
+    """【改名+限定能力边界】显式单位覆盖的语义与后果（原名：单位错配）。
+
+    能力边界（勿夸大）：
+    - 本用例验证的是"显式覆盖单位时的留痕与数值后果"，
+      不是"自动识别错误单位"的能力；
+    - 可检出：显式参数与 $INSUNITS 检测值冲突（发警告+unit_source=explicit_param）；
+    - 不可检出：单位"一致地错"（如图纸画错比例、$INSUNITS 本身写错）——
+      此时无任何信号，只能靠人工核对，见 known-limitations 第 34 条。
+    """
     doc = ezdxf.new("R2018", setup=True)
     doc.header["$INSUNITS"] = 4
     _good(doc)
@@ -76,8 +84,7 @@ def test_mutate_unit_mismatch_detected(tmp_path):
     assert snap.unit.value == "cm"
     assert snap.unit_source == "explicit_param"
     assert any("不一致" in w for w in snap.warnings)
-    # 换算口径随之改变：200×100 图纸单位被当作 cm → 2m × 1m = 2 m²（放大 100 倍，
-    # 这正是单位错配的后果演示；警告必须提示不一致）
+    # 后果：200×100 图纸单位被当作 cm → 2m × 1m = 2 m²（数值放大 100 倍）
     r = compute_polygons(snap)
     assert r.items[0].area_m2 == pytest.approx(2.0, rel=1e-12)
     assert r.effective_params.unit == "cm"

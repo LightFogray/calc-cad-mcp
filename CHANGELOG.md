@@ -2,6 +2,24 @@
 
 本项目按阶段交付，每阶段结束更新本文件。
 
+## [0.2.2] — 2026-12-09 — 评审修正：三方报告归档/敏感性/负向验证/状态分离
+
+- 三方对照报告**归档入库**（docs/reports/three_way-20261209.{md,csv}）：新增逐夹具
+  drawing_hash（三元组版本绑定）、arc 行离散参数三元组（sagitta/段数/理论上界）、
+  绝对误差列、cad_status 列、生成时间戳；
+- **BASELINE_STALE 与 NO_CAD_SAMPLE 分离**：基准在库但夹具哈希不匹配 → BASELINE_STALE
+  （需重采集）；未提供基准 → NO_CAD_SAMPLE；另有 CAD_ROW_MISSING（hash 在库缺行）；
+- 判定改名 **semantic_refusal** 并显式排除出数值精度门禁（门禁只统计 PASS/FAIL）；
+- 含弧夹具**三档离散敏感性**（1.0/0.1/0.01mm：误差单调降、每档 ≤ 自报上界、最细档过
+  1e-4、最粗档如实超阈值）+ 720 段上限行为（回报实际达到容差，不谎报）+ exact 桶/
+  周长对容差不敏感对照；
+- **负向验证（阴性对照）6 项**：干净矩形/小圆/开口线统计/未启用过滤/属性齐全/单位一致
+  ——零误报断言；执行记录固化于 docs/acceptance-status.md §五；
+- "单位错配"用例改名 test_explicit_unit_override_semantics_and_consequence 并限定
+  能力边界（known-limitations 34：不可检出"一致地错"）；
+- CI 实测查证：GitHub Actions 4/4 success（匿名 API，2026-12-09）；
+- 测试 187 → 203 全绿（对既有文件仅有改名/增强替换，无删除断言换绿灯，diff 已审）。
+
 ## [0.2.1] — 2026-12-09 — 黄金图纸生成器 + 变异注入（替代部分真实图纸验收）
 
 - **scripts/gen_golden_fixtures.py**：11 个黄金夹具，本机经【真实 AutoCAD 2025 COM

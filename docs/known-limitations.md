@@ -112,5 +112,13 @@
     self_intersecting/duplicate_points 拒绝输出面积。三方对照中此类行记
     tool_refuses_by_design，不是数值不一致。
 32. **黄金夹具再生成会改变 drawing_hash**：需同步重采集 golden_baseline.csv，
-    否则三方对照 CAD 列显示 NO_CAD_SAMPLE（不会误报通过）。
+    否则三方对照 CAD 列显示 NO_CAD_SAMPLE（不会误报通过）。0.2.2 起 NO_CAD_SAMPLE
+    （未提供基准文件）与 BASELINE_STALE（基准在库但夹具哈希不匹配）分离报告。
+33. **semantic_refusal 不参与数值精度门禁**：缺陷图形（not_closed/self_intersecting/
+    duplicate_points）工具按语义硬约束拒绝输出面积，CAD 原生 AREA 会给值（开口按闭合、
+    自交给两瓣和）——三方对照中记 semantic_refusal 留痕语义差异，门禁只统计 PASS/FAIL。
+34. **单位检测的能力边界**（对应改名用例 test_explicit_unit_override_semantics_and_consequence）：
+    可检出：显式参数与 $INSUNITS 冲突（警告+留痕）、$INSUNITS 缺失/英制（判未知并拒绝计算）；
+    **不可检出**：单位"一致地错"（图纸本身画错比例、$INSUNITS 写错且无显式冲突）——
+    此时无任何信号，只能人工核对。"单位错配"用例已改名以限定此边界，不宣称自动识别错单位。
 

@@ -1,6 +1,6 @@
 # 验收状态总表（真实图纸用例 → 合成覆盖 / 样本阻塞）
 
-更新：2026-12-09（黄金图纸生成器 + 变异注入任务完成时）。
+更新：2026-12-09（0.2.2 评审修正后）。归档报告：`docs/reports/three_way-20261209.{md,csv}`。
 原则：**禁止把合成夹具结果表述为"真实图纸验收通过"**；BLOCKED 项只能因真实样本到位而解除。
 
 ## 一、原《真实图纸验收清单》八类用例状态
@@ -54,3 +54,39 @@ python scripts/three_way_report.py
 
 - 用户提供：真实绑定 xref 的图纸 1 张（#4）、≥5 万实体大图 1 张（#8）、R12 老图 1 张（G3）、
   任意真实工程图 3 张（G2）、AI 客户端挂载截图（G5）。
+
+## 五、执行记录（变异注入：正向检出 13 + 负向验证 6）
+
+实测于 2026-12-09（Python 3.14.5 / Windows / pytest，`19 passed in 1.10s`）：
+
+正向检出（注入缺陷 → 读取路径 → 断言检出）：
+- test_mutate_break_closure / test_mutate_make_self_intersect / test_mutate_duplicate_vertex —— 打断闭合 / 交换顶点自交 / 插重复点：`not_closed` / `self_intersecting` / `duplicate_points`
+- test_explicit_unit_override_semantics_and_consequence —— 显式单位覆盖语义（原名"单位错配"，已改名限定能力边界：不宣称自动识别错单位）
+- test_mutate_imperial_header_flagged —— $INSUNITS=2 → 单位未知 + UNIT_UNKNOWN 拒算
+- test_mutate_arc_enters_approx_bucket —— 注弧必入含弧桶（去弧即回 exact 桶）
+- test_mutate_duplicate_block_number / test_mutate_empty_attribute / test_mutate_missing_attribute —— 重复主键 / 空值 / 缺属性清单
+- test_mutate_add_inner_ring_triggers_candidate_warning —— 候选内环警告（holes_mode=none）
+- test_mutate_truncation_top_level_and_partial —— 截断：信封顶层 truncated + 聚合 partial
+- test_mutate_closed_polyline_exclusion_counted —— 闭合线排除计数 + 共用判定
+- test_clean_graph_has_no_defects —— 干净块对照（零误报）
+
+负向验证（阴性对照 ≥4 项，未注入缺陷的正确图形不得被误报）：
+- test_negative_clean_rect_no_defects_no_warnings —— 干净矩形：valid / defects 空 / 零警告
+- test_negative_small_circle_still_valid —— r=0.5mm 小圆：valid，不误判退化
+- test_negative_open_polyline_normal_in_line_stats —— 开口多段线在线统计中是正常对象
+- test_negative_min_len_disabled_filters_nothing —— 未启用 min_len 时零过滤
+- test_negative_clean_block_attrs_no_findings —— 属性齐全：空值/缺属性/重复全空
+- test_negative_matching_explicit_unit_no_mismatch_warning —— 显式单位一致：无"不一致"警告
+
+含弧离散敏感性（三档 + 上限，详见 tests/test_discretization_sensitivity.py）：
+容差 1.0 / 0.1 / 0.01 mm 下误差单调下降（√tol 规律）且每档 ≤ 自报理论上界；
+最细档 rel≤1e-4、最粗档如实超阈值；极小容差触发 720 段上限时回报**实际达到**的容差（不谎报）；
+exact 桶与周长对容差不敏感（对照）。
+
+## 六、门禁语义（0.2.2 固化）
+
+- 数值精度门禁只统计 PASS / FAIL；**semantic_refusal 不参与门禁**（语义差异留痕）；
+- cad_status 与判定分列：ok / BASELINE_STALE（基准在库但夹具哈希不匹配，需重采集）/
+  NO_CAD_SAMPLE（未提供基准文件）/ CAD_ROW_MISSING；
+- CI：GitHub Actions `ci` 工作流，4/4 次 run success（含 9a58b8a，2026-12-09 查证）。
+
