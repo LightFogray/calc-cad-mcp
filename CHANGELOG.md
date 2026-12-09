@@ -2,6 +2,25 @@
 
 本项目按阶段交付，每阶段结束更新本文件。
 
+## [0.2.3] — 2026-12-09 — A0：diagnose_context 只读坐标/上下文诊断
+
+- **tray/ocs.py**：自实现 DXF 任意轴算法（OCS→WCS，extrusion 禁止省略），
+  与 ezdxf.math.OCS 8 个法向逐一对齐（独立参照）；is_ocs_flipped / INSERT 变换
+  （含负缩放镜像）/ 变换链复合（外→内存储、内→外应用）。
+- **tray/diagnose_service.py + tools/diagnose.py**：MCP 工具 diagnose_context
+  （path[+handle]、backend、max_block_depth=5）：document（INSUNITS/MEASUREMENT/
+  LTSCALE/哈希，单位未知原样返回+警告不猜测）、space（model/paper+布局名+视口，
+  运行态字段 null+警告）、entity（代理/xref/块内归属）、geometry_wcs（统一 WCS +
+  210 原值 + 镜像标记）、transform_chain（嵌套/镜像/多引用警告/超深截断+局部链）、
+  hints（仅基于证据，禁止"已定位原因"结论）。只读（save/saveas/write 拦截测试）。
+- 测试 +24：OCS 数学（ezdxf 参照 8 法向）、旋转 30°/镜像/复合链 WCS 解析一致、
+  extrusion 镜像、图纸空间、4 层嵌套截断、代理、只读、单位未知、字段完备性、
+  未知句柄、COM 前置拒绝、负向元验证；**手工负向验证**：改坏 ocs_to_wcs→恒等，
+  镜像测试 2 项 FAILED → 还原 25/25 PASS（实录入 acceptance-status §一A）。
+- docs/offset-troubleshooting.md：偏移特征→原因→验证命令表 + ID/LIST/UCS 世界/
+  INSUNITS 人工核对步骤；acceptance-status 增 A0 小节（真实天正图 BLOCKED_NO_SAMPLE）。
+- 测试 225 → 249 全绿；ruff 零告警。
+
 ## [0.2.2] — 2026-12-09 — 评审修正：三方报告归档/敏感性/负向验证/状态分离
 
 - 三方对照报告**归档入库**（docs/reports/three_way-20261209.{md,csv}）：新增逐夹具

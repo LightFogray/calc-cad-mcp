@@ -16,6 +16,21 @@
 | 7 | 自交多边形 | **COVERED_BY_SYNTHETIC** | g_bowtie + 变异"制造自交"：self_intersecting 检出（buffer(0) 甄别） | — |
 | 8 | 超大图纸（≥5 万实体） | **BLOCKED_NO_SAMPLE**（部分） | g_overbudget（300 实体）覆盖预算/截断/15m 精确总长 | ≥5 万实体的真实大图未提供；截断机制有专项测试 |
 
+## 一A、A0 坐标/上下文诊断（0.2.3 新增）
+
+| 场景 | 状态 | 证据 |
+|---|---|---|
+| 旋转块内对象 WCS 换算 | **COVERED_BY_SYNTHETIC** | 解析期望一致（30° 块线段端点 1e-9） |
+| 缩放+镜像块变换链 | **COVERED_BY_SYNTHETIC** | (440,520,0) 解析一致；mirror_flag/链字段完整 |
+| extrusion=(0,0,-1) OCS 镜像 | **COVERED_BY_SYNTHETIC** | (−80,60,0) 解析一致；任意轴算法与 ezdxf 8 法向对齐 |
+| 图纸空间对象 | **COVERED_BY_SYNTHETIC** | kind=paper + 布局名 + hint |
+| 嵌套 4 层 + 深度截断 | **COVERED_BY_SYNTHETIC** | d=3 截断标记 + 局部链；d=5 全链 4 层 |
+| 代理实体识别 | **COVERED_BY_SYNTHETIC** | ACAD_PROXY_ENTITY 往返识别 + hint |
+| 只读承诺 | **COVERED_BY_SYNTHETIC** | save/saveas/write 拦截 + 字节/mtime/目录不变断言 |
+| 负向验证 | **DONE** | 手工改坏 ocs_to_wcs→恒等：2 镜像测试 FAILED；还原后 25/25 PASS（2026-12-09 实录） |
+| **真实天正建筑图诊断**（代理实体几何、真实 UCS/视口） | **BLOCKED_NO_SAMPLE** | 合成代理实体≠天正真实代理；待用户提供真实图 |
+| COM 活动文档诊断（仅 handle 无 path） | **BLOCKED_NO_SAMPLE** | Phase 5 后端未落地 |
+
 ## 二、Phase 1 门禁项状态
 
 | 门禁 | 状态 | 说明 |

@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from .tools import compute as compute_tools
+from .tools import diagnose as diagnose_tools
 from .tools import inspect as inspect_tools
 
 INSTRUCTIONS = (
@@ -27,7 +28,8 @@ def build_server():
     mcp = Server(name="cad-calc", instructions=INSTRUCTIONS)
     inspect_tools.register(mcp)
     compute_tools.register(mcp)
-    # Phase 3+: rules / reports / diff 工具在此追加注册
+    diagnose_tools.register(mcp)
+    # Phase 3(恢复后): rules / reports / diff 工具在此追加注册
     return mcp
 
 

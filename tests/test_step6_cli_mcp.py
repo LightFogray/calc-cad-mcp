@@ -119,8 +119,11 @@ def test_cli_compute_unit_unknown_rejected(dxf_factory):
 def test_mcp_compute_tools_registered():
     mcp = build_server()
     names = {t.name for t in asyncio.run(mcp.list_tools())}
-    assert {"inspect_drawing", "extract_entities",
-            "compute_geometry", "count_blocks"} == names
+    # A0 起 tools 面新增只读诊断工具；本断言锁定"既有工具必须注册"，
+    # 新工具须显式加入期望集（防止悄悄加绘图/修改类工具）
+    expected = {"inspect_drawing", "extract_entities",
+                "compute_geometry", "count_blocks", "diagnose_context"}
+    assert expected <= names and names <= expected
 
 
 def test_mcp_compute_geometry_envelope(dxf_factory):
