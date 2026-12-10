@@ -281,6 +281,99 @@ def compute_cmd(
         _echo_json(payload)
 
 
+# ───────────────────────── rules / check / report ─────────────────────────
+
+
+@app.command("rules")
+def rules_group():
+    """规则集管理（子命令：validate）。"""
+    typer.echo("用法：cadcalc rules validate <rule_set.yaml|builtin>")
+
+
+@app.command("validate")
+def rules_validate(rule_set: str = typer.Argument("builtin",
+                                                  help="规则集路径或 builtin")):
+    """校验规则集（结构/检查器/参数），不执行检查。"""
+    from .rules import load_ruleset
+    target = None if rule_set == "builtin" else rule_set
+    try:
+        ruleset, _params, ch, path = load_ruleset(target)
+    except CadCalcError as exc:
+        _fail(exc)
+    _echo_json({
+        "ok": True,
+        "rule_set_version": ruleset.rule_set_version,
+        "content_hash": ch,
+        "path": path,
+        "rules": [{"rule_id": r.rule_id, "enabled": r.enabled,
+                   "checks": r.checks, "severity": r.severity.value}
+                  for r in ruleset.rules],
+    })
+
+
+@app.command("check")
+def check_cmd(
+    path: str = typer.Argument(..., help="DXF 文件路径"),
+    rules: str = typer.Option("builtin", "--rules", help="规则集路径或 builtin"),
+    out: Optional[Path] = typer.Option(None, "--out", help="报告输出目录（默认 TEMP，见 README）"),
+    params: Optional[str] = typer.Option(
+        None, "--params", help='参数覆盖 JSON，如 \'{"NUM-001": {"manifest_path": "m.csv"}}\''),
+    unit: Optional[str] = typer.Option(None, "--unit"),
+):
+    """执行规则检查并持久化报告（json/xlsx/md + manifest.json）。"""
+    import json as _json
+
+    from .reporting.issues_report import persist_check_report
+    from .rules import load_ruleset, run_checks
+    try:
+        overrides = _json.loads(params) if params else None
+    except json.JSONDecodeError as exc:
+        _fail(CadCalcError("INVALID_ARGUMENT", f"--params 不是合法 JSON：{exc}"))
+    try:
+        ruleset, validated, ch, rs_path = load_ruleset(
+            None if rules == "builtin" else rules, overrides)
+        snapshot = load_drawing(path, unit=unit)
+        report = run_checks(snapshot, ruleset, validated, ch, rs_path,
+                            params_override=overrides)
+    except CadCalcError as exc:
+        _fail(exc)
+    from .core.registry import default_registry
+    default_registry().put(report, kind="check")
+    persisted = persist_check_report(report, out_dir=out)
+    _echo_json({
+        "ok": True,
+        "report_id": report.report_id,
+        "drawing_hash": report.drawing_hash,
+        "truncated": report.truncated,
+        "issue_count": len(report.issues),
+        "by_severity": report.summary.get("by_severity", {}),
+        "disabled_rules": [d.model_dump() for d in report.disabled_rules],
+        "report_dir": persisted["dir"],
+        "report_files": persisted["files"],
+        "manifest": persisted["manifest"],
+    })
+
+
+@app.command("report")
+def report_cmd(
+    report_id: str = typer.Argument(..., help="check 返回的 report_id"),
+    formats: str = typer.Option("json,xlsx,md", "--formats"),
+    out: Optional[Path] = typer.Option(None, "--out", help="导出目录（默认原报告目录）"),
+):
+    """按 report_id 重导出报告（文件名含 report_id，不覆盖历史报告）。"""
+    from .reporting.issues_report import load_persisted_report, persist_check_report
+    fmts = [f.strip() for f in formats.split(",") if f.strip()]
+    try:
+        rep = load_persisted_report(report_id, out)
+        persisted = persist_check_report(rep, out_dir=out, formats=fmts)
+    except CadCalcError as exc:
+        _fail(exc)
+    _echo_json({
+        "ok": True, "report_id": report_id, "formats": fmts,
+        "files": persisted["files"], "manifest": persisted["manifest"],
+    })
+
+
 # ───────────────────────────── serve ─────────────────────────────
 
 

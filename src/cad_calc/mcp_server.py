@@ -9,6 +9,7 @@ from __future__ import annotations
 from .tools import compute as compute_tools
 from .tools import diagnose as diagnose_tools
 from .tools import inspect as inspect_tools
+from .tools import rules as rules_tools
 
 INSTRUCTIONS = (
     "cad-calc-mcp：只读优先的 CAD 图纸计算与检查服务。"
@@ -29,7 +30,8 @@ def build_server():
     inspect_tools.register(mcp)
     compute_tools.register(mcp)
     diagnose_tools.register(mcp)
-    # Phase 3(恢复后): rules / reports / diff 工具在此追加注册
+    rules_tools.register(mcp)
+    # Phase 4+: diff 工具在此追加注册
     return mcp
 
 
