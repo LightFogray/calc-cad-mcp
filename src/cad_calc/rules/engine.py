@@ -61,6 +61,7 @@ def _issue_from_draft(draft, rule, ctx: RunContext, rule_params: dict) -> Issue:
             "truncated": ctx.truncated,
             "scope_partial": ctx.scope.get("partial", False),
             "rule_params": rule_params,
+            "checker_extra": dict(draft.extra_params or {}),
         },
         scope=dict(ctx.scope),
         truncated=ctx.truncated,

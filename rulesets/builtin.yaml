@@ -110,3 +110,27 @@ rules:
     enabled: true
     reference: null
     output_fields: [key_value, handles]
+
+  - rule_id: NUM-001
+    name: 计算面积与外部清单比对
+    description: >-
+      清单路径与列映射显式；双单位显式；handle 与业务主键二选一（重复即拒绝）；
+      未闭合/自交只出前置问题；truncated 拒绝全称比对；缺项/多项/解析失败分别输出；
+      每条结论含计算/清单面积、差值、相对误差、holes_mode、清单文件哈希。
+      manifest_path 为运行期必填（缺失 → disabled_rules/missing_param）。
+    target:
+      entity_types: [LWPOLYLINE, POLYLINE, CIRCLE]
+    checks: [manifest_area_compare]
+    params:
+      manifest_path: ""              # 运行时由 --params / params 覆盖
+      id_type: handle
+      col_id: handle
+      col_area: area
+      manifest_unit: mm
+      rel_tol: 0.02
+      abs_tol: 0.01
+      holes_mode: none
+    severity: error
+    enabled: true
+    reference: null
+    output_fields: [handle, calc_area, manifest_area, diff, rel_err]

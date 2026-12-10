@@ -67,3 +67,5 @@ class IssueDraft(BaseModel):
     needs_human_review: bool = False
     #: 覆盖规则默认严重度（如 GEO-002 候选内环强制 warning）；None=用规则配置
     severity: Severity | None = None
+    #: 检查器附加参数（如 NUM-001 的清单哈希），engine 并入 effective_params.checker_extra
+    extra_params: dict[str, Any] = Field(default_factory=dict)

@@ -562,6 +562,12 @@ def check_attrib_key_unique(snapshot, target, params, ctx) -> list[IssueDraft]:
     return out
 
 
+def _num001_mod():
+    """延迟导入 num001 模块（避免与 checkers 的相互依赖）。"""
+    from . import num001
+    return num001
+
+
 REGISTRY: dict[str, CheckerSpec] = {
     "polyline_closed": CheckerSpec(
         name="polyline_closed", fn=check_polyline_closed,
@@ -590,5 +596,11 @@ REGISTRY: dict[str, CheckerSpec] = {
     "attrib_key_unique": CheckerSpec(
         name="attrib_key_unique", fn=check_attrib_key_unique,
         params_model=AttribKeyUniqueParams,
+    ),
+    "manifest_area_compare": CheckerSpec(
+        name="manifest_area_compare",
+        fn=_num001_mod().check_manifest_area,
+        params_model=_num001_mod().ManifestAreaParams,
+        runtime_required_params=("manifest_path",),
     ),
 }
