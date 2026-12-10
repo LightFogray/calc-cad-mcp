@@ -127,7 +127,7 @@ COM 全程只读（ReadOnly 打开、`Close(False)` 不保存），按句柄导�
 （另有 |Δ|≤1e-9 绝对兜底），成组输出 sagitta 容差、离散段数、理论误差上界、实测相对误差；
 实测误差超过自报上界 → `unexplained_error`（离散解释不了，疑似真 bug）。退出码 0/1 即判定。
 
-## MCP 工具（Phase 1–2 已实现 4/9，命名固定，不扩充绘图类工具）
+## MCP 工具（Phase 1–3 已实现 7/9，命名固定，不扩充绘图类工具）
 
 每个工具的返回都走统一信封：`{ok, data, drawing_hash, truncated, warnings}` 或
 `{ok:false, error:{code, message, remediation, context}}`——错误必为结构化错误码，绝无裸异常文本。
@@ -289,13 +289,58 @@ docs/           已知限制 / 真实图纸验收清单 / Skill 指令文本
 .venv\Scripts\python tests\make_fixtures.py     # 重新生成 tests/fixtures/*.dxf
 ```
 
+### `run_rules(path, rule_set=None, params=None, backend="auto")`（Phase 3）
+
+正确调用：
+
+```json
+{"name": "run_rules",
+ "arguments": {"path": "D:/图纸/一层平面.dxf", "rule_set": null,
+               "params": {"NUM-001": {"manifest_path": "D:/清单/面积.csv"}}}}
+```
+
+返回示例（真实结构节选；顶层含 status/drawing_hash/truncated/scope/
+rule_set_version/issue_count/report_id，报告绝对路径在 data 内）：
+
+```json
+{
+  "ok": true,
+  "status": "completed",
+  "drawing_hash": "47f0814a64e5…ba9c70bf7",
+  "truncated": false,
+  "scope": {"model_space_only": true, "xrefs_included": false, "partial": false},
+  "rule_set_version": "builtin-1.0.0",
+  "issue_count": 4,
+  "report_id": "chk-fe18cb88c439",
+  "data": {
+    "by_severity": {"error": 2, "warning": 2},
+    "disabled_rules": [{"rule_id": "GEO-004", "reason": "disabled_by_config"}],
+    "report_files": ["C:/…/chk-fe18cb88c439/check-chk-fe18cb88c439.xlsx", "…"],
+    "manifest": "C:/…/chk-fe18cb88c439/manifest.json"
+  }
+}
+```
+
+### `export_report(report_id, out_dir=None, formats=["json","xlsx","md"])`（Phase 3）
+
+```json
+{"name": "export_report", "arguments": {"report_id": "chk-fe18cb88c439",
+                                        "formats": ["md"]}}
+```
+
+返回 `{"ok": true, "report_id": "chk-…", "files": ["绝对路径.md"], …}`。
+报告目录优先级：显式 out_dir > CAD_CALC_SESSION_DIR > TEMP（TEMP 会被系统清理，
+正式留档设 CAD_CALC_SESSION_DIR；每份报告含 manifest.json 文件级哈希）。
+CLI 等价：`cadcalc check 图纸.dxf --rules builtin --out D:\报告` →
+`cadcalc report <report_id> --formats xlsx`。
+
 ## 路线图（严格分阶段）
 
 | 阶段 | 内容 | 状态 |
 |---|---|---|
 | P1 | 数据模型 + DXF 适配器 + inspect/extract + CLI + 测试 | ✅ |
 | P2 | geometry 引擎（多边形/线统计/块计数）+ 数值基准（COM/人工双模式） | ✅ 本次交付 |
-| P3 | 规则引擎（YAML，8 条内置规则）+ Excel/Markdown 报告 | ⬜ |
+| P3 | 规则引擎（YAML，8 条内置规则）+ 三格式报告 | ✅ 本次交付 |
 | P4 | diff 快照比对 + distance_check | ⬜ |
 | P5 | ComAdapter 只读快照（句柄回传控制端高亮） | ⬜ |
 | P6 | propose_fix（仅生成建议，不执行） | ⬜ |

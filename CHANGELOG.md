@@ -2,6 +2,28 @@
 
 本项目按阶段交付，每阶段结束更新本文件。
 
+## [0.3.0] — 2026-12-10 — Phase 3：规则引擎 + 8 条内置规则 + 三格式报告
+
+- 规则引擎（rules/）：YAML/JSON 规则集，extra=forbid + 检查器注册表 + 参数模型
+  执行前全量校验（RULESET_INVALID）；快照只读；单实体异常→rule_execution_error
+  不中断；Issue 统一注入 scope/truncated/effective_params/fixture_version；
+  disabled_rules（disabled_by_config/missing_param/unit_unknown）区分"未检查"与
+  "检查通过"。
+- 8 条内置规则：GEO-001 闭合（复用唯一判定）、GEO-002 几何有效（复用
+  evaluate_polygon/detect_holes；候选内环强制 warning）、GEO-003 重叠线段
+  （STRtree+同层分桶+五场景语义+max_pairs 显式截断）、GEO-004 碎线（默认关+
+  必填阈值）、DAT-001 0 层（target 必显式）、DAT-002 必填三档空值+sensitive
+  强制脱敏（masked_by_rule）、DAT-003 主键重复（空值不进统计）、NUM-001 清单
+  比对（CSV/XLSX、双单位显式、截断拒绝、前置问题、缺项/多项/解析失败分列、
+  每条结论含清单哈希）。
+- 报告：JSON/xlsx（汇总+明细+执行参数）/md 三格式，均含 effective_params 与
+  disabled_rules；持久化目录+manifest.json（文件级 sha256）+默认根 _index.json
+  索引；目录优先级 显式>会话>TEMP；长路径保护。
+- MCP：run_rules / export_report（顶层 status/scope/rule_set_version/issue_count/
+  report_id；报告绝对路径）；CLI：validate / check / report。
+- 负向验证实录：4 检查器改坏→红→还原绿（acceptance-status §七）。
+- known-limitations 35-37；skill 第 11 条（涉密报告不外发）；测试 249→305 全绿。
+
 ## [0.2.3] — 2026-12-09 — A0：diagnose_context 只读坐标/上下文诊断
 
 - **tray/ocs.py**：自实现 DXF 任意轴算法（OCS→WCS，extrusion 禁止省略），

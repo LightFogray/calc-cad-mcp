@@ -105,3 +105,26 @@ exact 桶与周长对容差不敏感（对照）。
   NO_CAD_SAMPLE（未提供基准文件）/ CAD_ROW_MISSING；
 - CI：GitHub Actions `ci` 工作流，4/4 次 run success（含 9a58b8a，2026-12-09 查证）。
 
+
+## 七、Phase 3 规则引擎（0.3.0，2026-12-10）
+
+| 项 | 状态 | 证据 |
+|---|---|---|
+| 规则配置校验（未知字段/检查器/参数/必填） | **COVERED_BY_SYNTHETIC** | test_rules_schema 8 例 |
+| GEO-001/002 闭合与几何有效 | **COVERED_BY_SYNTHETIC** | 黄金夹具命中/不命中/边界 14 例 |
+| GEO-003 重叠线段五场景+决策点语义 | **COVERED_BY_SYNTHETIC** | 17 例（含 4000 线 STRtree 规模冒烟） |
+| GEO-004 碎线（默认关/必填阈值/单位拒绝） | **COVERED_BY_SYNTHETIC** | enabled=false 记 disabled_by_config |
+| DAT-001/002/003 | **COVERED_BY_SYNTHETIC** | 三档空值/脱敏优先级/主键重复 13 例 |
+| NUM-001 清单比对（12 场景） | **COVERED_BY_SYNTHETIC** | 截断拒绝/前置问题/解析失败/GBK 回退等 |
+| 三格式报告（effective_params+disabled_rules 必含） | **COVERED_BY_SYNTHETIC** | 12 例 |
+| **真实天正图上的 8 条规则命中率** | **BLOCKED_NO_SAMPLE** | 合成夹具≠真实工程图规则调参 |
+| 项目规则集（真实图层名/阈值）标定 | **BLOCKED_NO_SAMPLE** | builtin 为示例 target，需项目侧配置 |
+
+### 负向验证实录（改坏检查器 → 目标测试红 → 还原绿，2026-12-10）
+
+| 改坏对象 | 变红测试（摘要） | 还原后 |
+|---|---|---|
+| check_polyline_closed→[] | test_geo001 系列多个 FAILED（含绑定字段 IndexError） | 14/14 PASS |
+| check_polygon_validity→[] | test_geo002_candidate_holes_force_warning FAILED | 14/14 PASS |
+| check_attrib_required→[] | test_dat002_sensitive_forces_masking FAILED（assert []） | 13/13 PASS |
+| check_manifest_area→[] | test_pass_and_exceeded_and_missing FAILED | 1/1 PASS |
